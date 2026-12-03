@@ -1,6 +1,6 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, URLs open in the default browser.",
   "type": "module",
   "keywords": [
@@ -10,9 +10,20 @@
     "osc8"
   ],
   "license": "MIT",
+  "author": "bbjson",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/bbjson/pi-clickable-links.git"
+  },
+  "homepage": "https://github.com/bbjson/pi-clickable-links#readme",
+  "bugs": {
+    "url": "https://github.com/bbjson/pi-clickable-links/issues"
+  },
+  "bin": {
+    "pi-open": "bin/pi-open"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "pi": {
     "extensions": [
@@ -20,12 +31,17 @@
     ]
   },
   "scripts": {
-    "test": "node test/linkify.mjs"
+    "test": "node test/linkify.mjs && node test/setup.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
   },
   "files": [
     "src",
     "bin",
     "share",
+    "test",
     "install.sh",
     "uninstall.sh",
     "README.md",

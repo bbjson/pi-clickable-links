@@ -13,9 +13,10 @@
  * Code fences, inline code and pre-existing Markdown links are left alone.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const MAX_LINKS_PER_MESSAGE = 80;
@@ -120,7 +121,74 @@ export function linkify(markdown: string): string {
   return parts.map((chunk, i) => (i % 2 === 1 ? chunk : linkifyInline(chunk, budget))).join("");
 }
 
+type ExecLike = {
+  exec: (
+    command: string,
+    args: string[],
+    options?: { timeout?: number },
+  ) => Promise<{ code: number; stderr?: string; stdout?: string }>;
+};
+
+export const HANDLER_RELATIVE = join(".local", "bin", "pi-open");
+
+/** Is pi allowed to emit OSC 8 hyperlinks? */
+export function hyperlinksEnabled(home = homedir()): boolean {
+  try {
+    const settings = JSON.parse(readFileSync(join(home, ".pi", "agent", "settings.json"), "utf8"));
+    return settings?.terminal?.hyperlinks === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Install the `pi-open` URI handler on first use, so `pi install` alone is enough.
+ * Returns what happened so callers (and tests) can report it.
+ */
+export async function ensureHandler(
+  pi: ExecLike,
+  options: { home?: string; root?: string } = {},
+): Promise<{ installed: boolean; reason: string; stderr?: string }> {
+  const home = options.home ?? homedir();
+  const handler = join(home, HANDLER_RELATIVE);
+  if (existsSync(handler)) return { installed: false, reason: "already-installed" };
+
+  const root = options.root ?? fileURLToPath(new URL("..", import.meta.url));
+  const installer = join(root, "install.sh");
+  if (!existsSync(installer)) return { installed: false, reason: "installer-missing" };
+
+  // Scoping HOME keeps the installer writing into `home` (used by tests).
+  const result = await pi.exec("env", [`HOME=${home}`, "bash", installer, "--no-settings"], {
+    timeout: 30_000,
+  });
+  return {
+    installed: result.code === 0,
+    reason: result.code === 0 ? "installed" : `exit-${result.code}`,
+    stderr: result.stderr,
+  };
+}
+
 export default function (pi: ExtensionAPI) {
+  // Self-healing setup: the URI handler and the hyperlink setting are required
+  // for clicks to work, so check them once per session.
+  pi.on("session_start", async (_event, ctx) => {
+    const result = await ensureHandler(pi);
+    if (result.installed) {
+      ctx.ui.notify("pi-clickable-links: installed the pi-open URI handler", "info");
+    } else if (result.reason !== "already-installed") {
+      ctx.ui.notify(
+        `pi-clickable-links: could not install the handler (${result.reason}). Run install.sh manually.`,
+        "warning",
+      );
+    }
+    if (!hyperlinksEnabled()) {
+      ctx.ui.notify(
+        "pi-clickable-links: terminal.hyperlinks is not enabled — links will not be clickable. Run install.sh.",
+        "warning",
+      );
+    }
+  });
+
   pi.registerMarkdownTransformer((markdown, ctx) => {
     // Streaming updates are re-rendered constantly; thinking blocks are not worth clicking.
     if (ctx.isStreaming) return markdown;
@@ -137,9 +205,9 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Usage: /open <path or URL>", "warning");
         return;
       }
-      const script = process.env.PI_OPEN_BIN || join(homedir(), ".local", "bin", "pi-open");
+      const script = process.env.PI_OPEN_BIN || join(homedir(), HANDLER_RELATIVE);
       if (!existsSync(script)) {
-        ctx.ui.notify(`Missing ${script} — run install.sh from the pi-clickable-links repo`, "error");
+        ctx.ui.notify(`Missing ${script} — run install.sh from pi-clickable-links`, "error");
         return;
       }
       const result = await pi.exec(script, [target], { timeout: 10_000 });

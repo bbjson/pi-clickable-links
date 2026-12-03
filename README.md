@@ -38,8 +38,11 @@ So there are two halves:
 ### 1. The extension
 
 ```bash
-# straight from GitHub (recommended)
+# from GitHub
 pi install git:github.com/bbjson/pi-clickable-links
+
+# or from npm
+pi install npm:pi-clickable-links
 
 # or from a local checkout
 git clone https://github.com/bbjson/pi-clickable-links
@@ -49,7 +52,9 @@ cd pi-clickable-links
 
 ### 2. The URI handler
 
-`install.sh` does everything below; run it once from the checkout:
+On the first session after installing, the extension installs the handler and the
+desktop entry itself and tells you in the status area — no manual step needed.
+Run the installer yourself to do it up front (or to redo it after moving files):
 
 ```bash
 ./install.sh
@@ -143,6 +148,9 @@ PI_OPEN_DRY=1 ~/.local/bin/pi-open 'pi-open://open?p=/home/you/Desktop'
 ```bash
 npm test          # node >= 22: TypeScript is stripped natively
 ```
+
+- `test/linkify.mjs` — Markdown transformer (paths, code fences, spaces, CJK, `:line` suffixes)
+- `test/setup.mjs` — self-install path, in a throwaway `$HOME`
 
 ## Uninstall
 
