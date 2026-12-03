@@ -1,5 +1,7 @@
 # pi-clickable-links
 
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
+
 Clickable **file paths** and **URLs** in [pi](https://pi.dev) transcripts.
 
 - **Path** → opens the containing folder in your file manager with the file selected

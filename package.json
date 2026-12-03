@@ -45,6 +45,7 @@
     "install.sh",
     "uninstall.sh",
     "README.md",
+    "README*.md",
     "LICENSE"
   ]
 }
