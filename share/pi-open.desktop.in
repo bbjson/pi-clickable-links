@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pi Link Opener
+Comment=Open files, folders and URLs clicked in pi transcripts
+Exec=@PI_OPEN_BIN@ %u
+Icon=utilities-terminal
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+MimeType=x-scheme-handler/pi-open;

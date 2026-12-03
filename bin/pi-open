@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""pi-open —— 处理 pi 会话里点击的链接（OSC 8 → xdg scheme handler）
+
+用法：
+  pi-open 'pi-open://open?p=%2Fhome%2Fowl%2FDesktop%2Fhandbook%2FREADME.md'
+  pi-open 'https://example.com'
+  pi-open '/abs/path'            # 直接给路径也行（/open 命令走这条）
+
+行为：
+  - http(s)/其它普通 URI  → 本机默认浏览器（xdg-open）
+  - 目录                  → 文件管理器打开该目录
+  - 文件                  → 文件管理器打开所在目录并选中该文件（nautilus --select）
+  - 路径不存在            → 打开最近的已存在上级目录，并 notify-send 提示
+
+调试：PI_OPEN_DRY=1 只打印将要执行的动作，不真的打开。
+"""
+import os
+import shutil
+import subprocess
+import sys
+import urllib.parse
+
+DRY = os.environ.get("PI_OPEN_DRY") == "1"
+FM = shutil.which("nautilus")  # 本机是 Nautilus；没有就退回 xdg-open
+
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr)
+
+
+def run(argv: list[str]) -> int:
+    if DRY:
+        log("[dry] " + " ".join(argv))
+        return 0
+    try:
+        subprocess.Popen(
+            argv,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return 0
+    except FileNotFoundError:
+        log(f"pi-open: 找不到 {argv[0]}")
+        return 1
+
+
+def notify(msg: str) -> None:
+    if DRY or not shutil.which("notify-send"):
+        log(msg)
+        return
+    run(["notify-send", "-a", "pi", "打开链接", msg])
+
+
+def open_dir(path: str) -> int:
+    if not os.path.isdir(path):
+        path = os.path.dirname(path) or "/"
+    if FM:
+        return run([FM, path])
+    return run(["xdg-open", path])
+
+
+def open_file(path: str) -> int:
+    """打开文件所在文件夹并选中该文件。"""
+    parent = os.path.dirname(path) or "/"
+    if FM:
+        # Nautilus 的 --select 需要文件存在
+        rc = run([FM, "--select", path])
+        if rc == 0:
+            return 0
+    return run(["xdg-open", parent])
+
+
+def nearest_existing(path: str) -> str | None:
+    cur = path
+    while True:
+        if os.path.exists(cur):
+            return cur
+        nxt = os.path.dirname(cur)
+        if nxt == cur:
+            return None
+        cur = nxt
+
+
+def handle_uri(uri: str) -> int:
+    # 支持 pi-open://open?p=... 与 pi-open:?p=...
+    parsed = urllib.parse.urlparse(uri)
+    if parsed.scheme in ("pi-open", "pifile"):
+        qs = urllib.parse.parse_qs(parsed.query)
+        raw = (qs.get("p") or qs.get("path") or [""])[0]
+        if not raw:
+            # 也允许 pi-open:///abs/path 这种形式
+            raw = urllib.parse.unquote(parsed.path)
+        return handle_path(raw)
+
+    if parsed.scheme == "file":
+        return handle_path(urllib.parse.unquote(parsed.path))
+
+    if parsed.scheme in ("http", "https", "ftp", "mailto"):
+        return run(["xdg-open", uri])
+
+    # 防递归：任何其它自定义 scheme 都不交给 xdg-open（否则会绕回自己）
+    notify(f"不认识的链接类型：{uri[:80]}")
+    return 3
+
+
+def handle_path(raw: str) -> int:
+    if not raw:
+        notify("没有解析出路径")
+        return 2
+
+    path = os.path.expandvars(os.path.expanduser(urllib.parse.unquote(raw)))
+    if not os.path.isabs(path):
+        path = os.path.abspath(path)
+
+    if os.path.isdir(path):
+        return open_dir(path)
+    if os.path.isfile(path):
+        return open_file(path)
+
+    exist = nearest_existing(os.path.dirname(path))
+    if exist:
+        notify(f"路径不存在，已打开上级目录：{path}")
+        return open_dir(exist)
+    notify(f"路径不存在：{path}")
+    return 1
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        log(__doc__)
+        return 2
+    target = argv[1]
+    if "://" in target or target.startswith("mailto:"):
+        return handle_uri(target)
+    return handle_path(target)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

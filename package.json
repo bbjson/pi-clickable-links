@@ -1,0 +1,34 @@
+{
+  "name": "pi-clickable-links",
+  "version": "1.0.0",
+  "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, URLs open in the default browser.",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "hyperlink",
+    "osc8"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bbjson/pi-clickable-links.git"
+  },
+  "pi": {
+    "extensions": [
+      "./src/open-links.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node test/linkify.mjs"
+  },
+  "files": [
+    "src",
+    "bin",
+    "share",
+    "install.sh",
+    "uninstall.sh",
+    "README.md",
+    "LICENSE"
+  ]
+}
