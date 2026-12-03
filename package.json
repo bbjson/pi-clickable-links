@@ -1,6 +1,6 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, URLs open in the default browser.",
   "type": "module",
   "keywords": [
