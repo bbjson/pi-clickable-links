@@ -11,6 +11,15 @@
 
 トランスクリプトに画像をインライン表示しないため、レイアウトが崩れません。外部送信はなく、モデルのコンテキストは変更されません。
 
+## v1.7.0 の新機能
+
+- **行・列へジャンプ**: `path/file.ts:42`、`:42:7`、`#L42C7` は VS Code の該当位置で開きます（`code --goto`）。
+- **相対パス** (`src/main.ts`、`./README.md`) は pi の cwd 基準で解決。既存のローカル Markdown リンク (`[doc](/abs/path)`、`[doc](file:///abs/path)`) と `file://` URL もクリック可能に。
+- **画像ポップアップ**: ホイールまたは `+`/`-` でカーソル中心にズーム、ドラッグで移動、`0`/`f` フィット、`1` で 100%、GIF/WebP アニメ再生、`←`/`→` で同フォルダの画像切替、`BackSpace`/`u` で最近開いた画像へ、`Ctrl+C`/右クリックで画像コピー、`Ctrl+Shift+C`/`p` でパスコピー、`e`/`Ctrl+O` で外部アプリ、`r`/`Ctrl+E` でファイルマネージャー表示。
+- **賢い判定**: 拡張子なしは shebang/テキスト判定、未知拡張子はマジックバイト判定（PDF/PNG/ZIP など）；`.ts` は TypeScript と MPEG-TS 動画を区別。
+- **コマンド追加**: `/reveal <path>`、`/open-with <app> <path>`、`/copypath <path>`、`/copyfile <path>`、`/copypaths <path>…`；`/open` はパス補完対応。
+- **設定**: `~/.pi/agent/pi-clickable-links.json`（`openers` / `categories` / `unknown`）；Windows 用 `install.ps1`；CI `.github/workflows/ci.yml`。
+
 ## インストール
 
 ```bash
@@ -61,7 +70,7 @@ pi install git:github.com/bbjson/pi-clickable-links
 ## テスト
 
 ```bash
-npm test   # 143 アサーション: linkify, setup, images, openers, platforms
+npm test   # 193 アサーション: linkify, setup, images, openers, platforms
 ```
 
 ## ライセンス

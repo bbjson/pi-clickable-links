@@ -1,7 +1,7 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.6.1",
-  "description": "Clickable file paths, URLs and image paths in pi transcripts (Linux/macOS/Windows): type-aware openers for 200+ file formats, native image popup, copy-to-clipboard.",
+  "version": "1.7.0",
+  "description": "Clickable file paths, URLs and image paths in pi transcripts (Linux/macOS/Windows): type-aware openers for 200+ formats, line/column jumps, configurable openers, native image popup with zoom/pan/animation, copy-to-clipboard.",
   "type": "module",
   "keywords": [
     "pi-package",
@@ -33,7 +33,7 @@
     ]
   },
   "scripts": {
-    "test": "node test/linkify.mjs && node test/setup.mjs && node test/images.mjs && node test/openers.mjs && node test/platforms.mjs"
+    "test": "node test/linkify.mjs && node test/setup.mjs && node test/images.mjs && node test/openers.mjs && node test/platforms.mjs && node test/commands.mjs"
   },
   "publishConfig": {
     "access": "public",
@@ -48,6 +48,8 @@
     "uninstall.sh",
     "README.md",
     "README*.md",
-    "LICENSE"
+    "LICENSE",
+    "install.ps1",
+    ".github"
   ]
 }

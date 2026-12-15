@@ -11,6 +11,15 @@
 
 В транскрипте не рисуются изображения; ничего не отправляется наружу, контекст модели не изменяется.
 
+## Новое в v1.7.0
+
+- **Переход к строке**: `path/file.ts:42`, `:42:7` и `#L42C7` открывают VS Code на нужной строке/столбце (`code --goto`).
+- **Относительные пути** (`src/main.ts`, `./README.md`) разрешаются относительно cwd pi; локальные Markdown-ссылки (`[doc](/abs/path)`, `[doc](file:///abs/path)`) и `file://` URL тоже становятся кликабельными.
+- **Окно изображения**: колесо или `+`/`-` — масштаб вокруг курсора, перетаскивание — панорама, `0`/`f` — вписать, `1` — 100%; анимация GIF/WebP; `←`/`→` — соседние изображения папки; `BackSpace`/`u` — предыдущее из истории; `Ctrl+C`/правая кнопка — копировать изображение, `Ctrl+Shift+C`/`p` — путь, `e`/`Ctrl+O` — внешняя программа, `r`/`Ctrl+E` — показать в файловом менеджере.
+- **Умное определение**: файлы без расширения — по shebang/тексту, неизвестные расширения — по magic-байтам (PDF/PNG/ZIP/…); `.ts` различает TypeScript и MPEG-TS видео.
+- **Новые команды**: `/reveal <path>`, `/open-with <app> <path>`, `/copypath <path>`, `/copyfile <path>`, `/copypaths <path>…`; `/open` с автодополнением путей.
+- **Конфигурация**: `~/.pi/agent/pi-clickable-links.json` (`openers`, `categories`, `unknown`); Windows: `install.ps1`; CI в `.github/workflows/ci.yml`.
+
 ## Установка
 
 ```bash
@@ -61,7 +70,7 @@ pi install git:github.com/bbjson/pi-clickable-links
 ## Тесты
 
 ```bash
-npm test   # 143 проверки: linkify, setup, images, openers, platforms
+npm test   # 193 проверки: linkify, setup, images, openers, platforms
 ```
 
 ## Лицензия

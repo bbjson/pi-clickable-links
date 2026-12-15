@@ -4,15 +4,18 @@
 
 让 [pi](https://pi.dev) 会话里的**文件路径**、**网址**和**图片路径**直接可用。
 
-- **路径** → 用文件管理器打开所在文件夹，并选中该文件（不会猜测用哪个程序打开）
-- **网址** → 用默认浏览器打开
-- **图片路径**（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.bmp`、`.tif`、`.tiff`）→ 终端里仍然只显示路径文本；点击后弹出原生窗口显示真实原图（点击 / `Esc` 关闭，`Ctrl+C` 或右键复制）
+- **路径** → 按类型用对应程序打开（200+ 种格式）；`:42[:col]` / `#L42C3` 可在 VS Code 直接跳到行/列（`code --goto`）。
+- **相对路径**（`src/main.ts`、`./README.md`）按 pi 的 cwd 解析；已有的本地 Markdown 链接（`[doc](/abs/path)`、`[doc](file:///abs/path)`）和 `file://` URL 也会改写成可点击链接。
+- **网址** → 用默认浏览器打开。
+- **图片路径** → 终端仍只显示路径；点击弹出原生窗口看原图：缩放/拖拽、GIF/WebP 动画、同目录上一张/下一张、最近浏览、`Ctrl+C` 复制图片、`Ctrl+Shift+C`/`p` 复制路径、`e` 外部打开、`r` 在文件管理器定位。
+- **智能识别**：无扩展名文件按 shebang/文本 sniff（→ 编辑器）、未知扩展名按魔数判断（PDF/PNG/ZIP 等自动走对应打开器；`.ts` 自动区分 TypeScript 与 MPEG-TS 视频）。
 
 不联网、不上传任何内容：扩展只改写用于显示的 Markdown，会话内容和模型上下文都不受影响。
 
 ```
-看 /home/you/projects/api/src/server.ts:42   ← 点击：文件管理器停在 src/，选中 server.ts
+看 /home/you/projects/api/src/server.ts:42   ← 点击：VS Code 打开并跳到第 42 行
 文档：https://example.com/guide              ← 点击：默认浏览器
+shots/banner.png                             ← 点击：原生图片弹窗（相对路径）
 ```
 
 ## 为什么需要一个扩展 + 一个 URI 处理器
@@ -85,6 +88,9 @@ python3 ~/.local/bin/pi-open --install-protocol          # macOS
 python "%LOCALAPPDATA%\pi-clickable-links\pi-open.py" --install-protocol  # Windows
 ```
 
+Windows 也可以直接运行 `./install.ps1`（PowerShell）。GitHub Actions 在 Linux 跑完整测试，
+macOS / Windows 跑冒烟测试（`.github/workflows/ci.yml`）。
+
 手动做同样的事情也可以：
 
 ```bash
@@ -112,10 +118,15 @@ xdg-mime default pi-open.desktop x-scheme-handler/pi-open
 也可以用键盘（终端不支持 OSC 8 时同样有效）：
 
 ```
-/open /home/you/projects/api/src/server.ts
+/open /home/you/projects/api/src/server.ts:42   # 按类型打开（Tab 补全路径）
 /open https://example.com/guide
 /open ~/Downloads
-/copyimg                          # 复制最近出现过的图片路径到剪贴板
+/reveal sub/folder                              # 只在文件管理器定位
+/open-with "code --reuse-window" src/app.ts     # 指定程序（占位符 {path} {line} {col}）
+/copypath src/app.ts                            # 复制绝对路径
+/copyfile README.md                             # 复制文件内容
+/copypaths "src/app.ts" "README.md"             # 复制多个路径（每行一个）
+/copyimg                                        # 复制最近出现过的图片路径
 /copyimg /home/you/Desktop/shot.png
 ```
 
@@ -123,9 +134,11 @@ xdg-mime default pi-open.desktop x-scheme-handler/pi-open
 
 终端里只显示可点击的路径文本，不再内联画图。点击真实存在的图片路径时弹出原生看图窗口：
 
-- 按真实像素显示原图（超过 `1400×900` 才等比缩放），不依赖终端图片协议。
-- 左键点击、`Return`、`q` 或 `Esc` 关闭。
-- `Ctrl+C`（或右键）把图片本身复制到剪贴板（非 PNG 用 Pillow 转 PNG）；X11 用 `xclip`，Wayland 用 `wl-copy`。
+- 原生窗口按真实像素显示原图（初始缩到最大 `1400×900`，可缩放放大），不依赖终端图片协议。
+- 滚轮或 `+`/`-` 以鼠标为中心缩放；拖拽平移；`0`/`f` 适应窗口，`1` 原始 100%；未拖拽的左键点击、`Return`、`q` 或 `Esc` 关闭。
+- GIF/WebP 动画自动播放（标题带 `▶`）。
+- `Left`/`Right` 切换同目录图片；`BackSpace`/`u` 打开上一张最近浏览的图片（`~/.cache/pi-clickable-links/recent-images.txt`，保留最近 100 条）。
+- `Ctrl+C` 或右键复制图片；`Ctrl+Shift+C` 或 `p` 复制路径；`e`/`Ctrl+O` 用系统默认程序打开；`r`/`Ctrl+E` 在文件管理器定位。非 PNG 复制时用 Pillow 转 PNG。
 - 窗口出现在鼠标指针附近。
 - 不想弹窗时可用 `/copyimg [路径]` 直接复制。
 
@@ -152,25 +165,49 @@ xdg-mime default pi-open.desktop x-scheme-handler/pi-open
 | Office / 表格 | doc docx docm dot xls xlsx xlsm xlt ppt pptx pptm pot pps odt ods odp odg odf rtf wps et wpp csv tsv vsd vsdx pub one mpp pages numbers key ofd dps | `xdg-open`（本机是 WPS） |
 | 其它 | — | 文本 MIME → 编辑器；否则 `xdg-open`，再不行用文件管理器定位 |
 
-`.ts` 按 TypeScript 源码处理（不当作 MPEG 传输流）。shell 脚本和其它代码只在编辑器里打开，不会执行。
+`.ts` 默认按 TypeScript 源码处理，但文件头像 MPEG-TS（0x47 同步字节且含二进制）时走播放器。shell 脚本和其它代码只在编辑器里打开，不会执行。无扩展名文件按 shebang/文本 sniff（→ 编辑器）；未知扩展名按魔数识别（PDF、PNG/JPEG/GIF/WebP/BMP/TIFF、ZIP/7z/RAR/gzip/xz/zstd 等；ELF/MZ 可执行文件只在文件管理器定位，不执行）。
 
 ## 哪些会被变成链接
 
 | 输出里的写法 | 结果 |
 |---|---|
-| `/home/you/app/main.py` | 可点击 → 用 VS Code 打开（`code`，没有则退回编辑器） |
+| `/home/you/app/main.py` | 可点击 → 用 VS Code 打开（没有则退回编辑器） |
 | `~/Downloads` | 可点击 → 文件管理器打开 `~/Downloads` |
-| `/home/you/app/main.py:42` | 可点击，`:42` 留在显示文本里 |
-| `/home/you/My Documents/notes.md` | 可点击（路径含空格）→ VS Code |
-| `/home/you/视频/第八集.mp4` | 可点击（非 ASCII 在 URI 里百分号编码）→ mpv |
+| `/home/you/app/main.py:42` | 可点击 → `code --goto …:42:1`；支持 `:42:7`、`#L42C7` |
+| `/home/you/My Documents/foo (1).md` | 可点击（空格、括号都兼容）→ VS Code |
+| `src/app.ts`（相对路径） | 在 pi cwd 下存在时可点击 → `code` |
+| `file:///home/you/file.txt` | 可点击 → 本地打开器 |
+| `[docs](/home/you/file.md)` / `[f](file:///home/you/f.md)` | 改写为 pi-open（保留显示文字） |
+| `![alt](/home/you/shot.png)`（本地图片 Markdown） | 改写为可点击图片链接 |
 | `https://example.com` | pi 自己就会变成可点链接，指向该网址 |
 | `` `cat /home/you/file` `` / 代码块 | **保持代码原样**，不加链接 |
 | `` `/home/you/shot.png` ``（行内代码且内容正好是图片路径） | **会加链接** → 图片弹窗 |
-| `[docs](/home/you/file.md)`（已是链接） | **原样保留** |
 | `/home/you/does-not-exist.txt` | 不加链接，保持纯文本 |
-| `src/app.ts`（相对路径） | 不加链接 —— 点击时无法确定它在哪 |
 
 ## 配置项
+
+可自定义打开方式（可选 JSON：`~/.pi/agent/pi-clickable-links.json` 会覆盖
+`~/.config/pi-clickable-links/config.json` / `%APPDATA%\pi-clickable-links\config.json`）：
+
+```json
+{
+  "openers": {
+    ".csv": "libreoffice --calc",
+    ".png": "eog",
+    ".myext": "myapp --flag {path} {line}:{col}"
+  },
+  "categories": {
+    "video": "vlc",
+    "archive": "myarchive"
+  },
+  "unknown": "reveal"
+}
+```
+
+- `openers` 的 key 可以是扩展名（`.csv`）或完整文件名（`Dockerfile`）。
+- `categories` 可用：`image vector video audio document ebook archive font model cad database office html plain code`。
+- 值可以是带 `{path}` / `{line}` / `{col}` 占位符的命令，或特殊值 `popup`、`default`、`reveal`；自定义程序不存在时会警告并回退内置链。
+- `unknown` 用于无法识别类型的文件（`reveal`/`default`/命令）。
 
 | 变量 | 作用 |
 |---|---|
@@ -204,13 +241,14 @@ PI_OPEN_DRY=1 ~/.local/bin/pi-open 'pi-open://copy?p=/home/you/Desktop/shot.png'
 npm test          # 需要 node >= 22：原生剥离 TypeScript 类型
 ```
 
-- `test/linkify.mjs` —— Markdown 转换（路径、代码块、空格、中日韩字符、`:行号`）
+- `test/linkify.mjs` —— Markdown 转换（绝对/相对路径、本地 Markdown 链接、`file://`、行号、中文、括号）
 - `test/setup.mjs` —— 自举安装流程（用临时 `$HOME` 验证）
 - `test/images.mjs` —— 图片路径扫描、只显示路径的会话行为、`/copyimg` 和弹窗分派
-- `test/openers.mjs` —— 按扩展名分派链（假二进制 + dry-run）
-- `test/platforms.mjs` —— Windows/macOS 路径、处理器路径/安装、mac `.app`、跨平台分派
+- `test/openers.mjs` —— 分派链、行号跳转、配置覆盖、智能识别、额外 URI 动作（假二进制 + dry-run）
+- `test/platforms.mjs` —— Windows/macOS 路径、处理器路径/安装、mac `.app` 版本、跨平台分派
+- `test/commands.mjs` —— 扩展斜杠命令、URI 生成、路径补全
 
-共 143 条断言。
+共 193 条断言。
 
 ## 卸载
 

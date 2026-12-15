@@ -4,19 +4,26 @@
 
 Clickable **file paths**, **URLs** and **image paths** in [pi](https://pi.dev) transcripts.
 
-- **Path** → opens the containing folder in your file manager with the file selected
-  (never guesses which application should open it).
+- **Path** → opens with the right app for its type (200+ formats); `:42[:col]` / `#L42C3`
+  jumps to that line in VS Code (`code --goto`).
+- **Relative paths** (`src/main.ts`, `./README.md`) resolve against pi's cwd; existing
+  local Markdown links (`[doc](/abs/path)`, `[doc](file:///abs/path)`) and `file://` URLs
+  are rewritten to clickable links too.
 - **URL** → opens in your default browser.
-- **Image path** (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`, `.tif`, `.tiff`) →
-  the transcript still shows only the path text; clicking it pops up a native window
-  showing the real image (click / `Esc` closes, `Ctrl+C` or right-click copies it).
+- **Image path** → the transcript stays path-only; a click opens a native popup with
+  the real image: zoom/pan, GIF/WebP animation, prev/next image, recent history,
+  `Ctrl+C` copy image, `Ctrl+Shift+C`/`p` copy path, `e` open externally, `r` reveal.
+- **Smart detection** for no-extension files (shebang → editor, text → editor) and
+  unknown extensions (PDF/PNG/ZIP magic bytes → matching opener; `.ts` is distinguished
+  from MPEG-TS video by content).
 
 Nothing is sent anywhere; the extension only rewrites Markdown for display, so the
 session and the model context stay untouched.
 
 ```
-see /home/you/projects/api/src/server.ts:42   ← click: file manager at src/, server.ts selected
+see /home/you/projects/api/src/server.ts:42   ← click: opens VS Code at line 42
 docs: https://example.com/guide               ← click: default browser
+shots/banner.png                              ← click: native image popup (relative path)
 ```
 
 ## Why an extension and a URI handler
@@ -100,6 +107,10 @@ python3 ~/.local/bin/pi-open --install-protocol          # macOS
 python "%LOCALAPPDATA%\pi-clickable-links\pi-open.py" --install-protocol  # Windows
 ```
 
+On Windows you can also run `./install.ps1` (PowerShell) instead of the extension's
+automatic setup. GitHub Actions runs the test suite on Linux and smoke tests on
+macOS and Windows (`.github/workflows/ci.yml`).
+
 Doing the same steps by hand is fine too:
 
 ```bash
@@ -128,10 +139,15 @@ Click any path or URL in the transcript.
 Also available from the keyboard, which works even without OSC 8 support:
 
 ```
-/open /home/you/projects/api/src/server.ts
+/open /home/you/projects/api/src/server.ts:42   # type-aware open (Tab completes paths)
 /open https://example.com/guide
 /open ~/Downloads
-/copyimg                          # copy the last image path seen to the clipboard
+/reveal sub/folder                              # reveal in file manager only
+/open-with "code --reuse-window" src/app.ts     # explicit app (placeholders: {path} {line} {col})
+/copypath src/app.ts                            # copy absolute path
+/copyfile README.md                             # copy file content
+/copypaths "src/app.ts" "README.md"             # copy multiple paths (one per line)
+/copyimg                                        # copy the last image path seen
 /copyimg /home/you/Desktop/shot.png
 ```
 
@@ -140,11 +156,15 @@ Also available from the keyboard, which works even without OSC 8 support:
 The transcript shows only the clickable path text — nothing is drawn inline. Clicking
 an existing image path opens a native popup window:
 
-- The real image is shown at pixel-accurate size (downscaled to fit at most
-  `1400×900` when larger).
-- Left-click, `Return`, `q` or `Esc` closes it.
-- `Ctrl+C` (or right-click) copies the image itself to the clipboard; non-PNG images
-  are converted with Pillow. `xclip` is used on X11 and `wl-copy` on Wayland.
+- The real image opens in a native window (fit to `1400×900` max; upscaling allowed with
+  zoom). Mouse wheel or `+`/`-` zooms around the pointer; drag to pan; `0`/`f` fit,
+  `1` = 100%; click without dragging, `Return`, `q` or `Esc` closes.
+- Animated GIF/WebP play automatically (`▶` in the title while animated).
+- `Left`/`Right` navigate images in the same folder; `BackSpace`/`u` opens the previous
+  recent image (`~/.cache/pi-clickable-links/recent-images.txt`, last 100).
+- `Ctrl+C` or right-click copies the image; `Ctrl+Shift+C` or `p` copies the path;
+  `e`/`Ctrl+O` opens with the system default app; `r`/`Ctrl+E` reveals it in the file
+  manager. Non-PNG formats are converted with Pillow for clipboard copy.
 - The popup is centered near the mouse pointer; no terminal image protocol is needed.
 - `/copyimg [path]` also copies from the keyboard without opening a window.
 
@@ -172,8 +192,12 @@ not installed (an existing `~/.local/bin/<tool>` is also found):
 | Office / spreadsheet | doc docx docm dot xls xlsx xlsm xlt ppt pptx pptm pot pps odt ods odp odg odf rtf wps et wpp csv tsv vsd vsdx pub one mpp pages numbers key ofd dps | `xdg-open` (WPS on this machine) |
 | Everything else | — | text MIME → editor; otherwise `xdg-open`, else file manager reveal |
 
-`.ts` is treated as TypeScript source (not an MPEG transport stream). Shell scripts
-and other code are opened in the editor, never executed.
+`.ts` defaults to TypeScript source, but files that look like an MPEG transport
+stream (sync bytes 0x47 + binary) go to the media player. Shell scripts and other
+code are opened in the editor, never executed. Extensionless files are sniffed:
+shebang/text → editor; unknown extensions fall back to magic-byte detection
+(PDF, PNG/JPEG/GIF/WebP/BMP/TIFF, ZIP/7z/RAR/gzip/xz/zstd → matching opener; ELF/MZ
+binaries → revealed in the file manager, not executed).
 
 ## What gets linked
 
@@ -181,17 +205,43 @@ and other code are opened in the editor, never executed.
 |---|---|
 | `/home/you/app/main.py` | clickable → opens in VS Code (`code`), fallback editor |
 | `~/Downloads` | clickable → file manager opens `~/Downloads` |
-| `/home/you/app/main.py:42` | clickable, `:42` kept in the label |
-| `/home/you/My Documents/notes.md` | clickable (spaces handled) → VS Code |
-| `/home/you/视频/第八集.mp4` | clickable (non-ASCII percent-encoded) → mpv |
+| `/home/you/app/main.py:42` | clickable → `code --goto …:42:1`; `:42:7` and `#L42C7` supported |
+| `/home/you/My Documents/foo (1).md` | clickable (spaces and parentheses handled) → VS Code |
+| `src/app.ts` (relative) | clickable if it exists under pi's cwd → `code` |
+| `file:///home/you/file.txt` | clickable → local opener |
+| `[docs](/home/you/file.md)` / `[f](file:///home/you/f.md)` | rewritten to pi-open (label kept) |
+| `![alt](/home/you/shot.png)` (local image markdown) | rewritten to a clickable image link |
 | `https://example.com` | clickable by pi itself, pointing at the URL |
 | `` `cat /home/you/file` `` / fenced code | **left as code**, not linked |
 | `` `/home/you/shot.png` `` (code span is exactly an image path) | **linked** → image popup |
-| `[docs](/home/you/file.md)` (already a link) | **left alone** |
 | `/home/you/does-not-exist.txt` | not linked, stays plain text |
-| `src/app.ts` (relative) | not linked — a relative path cannot be resolved at click time |
 
 ## Configuration
+
+Custom openers (optional JSON at `~/.pi/agent/pi-clickable-links.json`, overriding
+`~/.config/pi-clickable-links/config.json` / `%APPDATA%\pi-clickable-links\config.json`):
+
+```json
+{
+  "openers": {
+    ".csv": "libreoffice --calc",
+    ".png": "eog",
+    ".myext": "myapp --flag {path} {line}:{col}"
+  },
+  "categories": {
+    "video": "vlc",
+    "archive": "myarchive"
+  },
+  "unknown": "reveal"
+}
+```
+
+- `openers` keys can be extensions (`.csv`) or full filenames (`Dockerfile`).
+- `categories` keys: `image vector video audio document ebook archive font model cad database office html plain code`.
+- Values: a command line with optional `{path}` / `{line}` / `{col}` placeholders, or the
+  special values `popup`, `default`, `reveal`. A missing custom app logs a warning and
+  falls back to the built-in chain.
+- `unknown` applies to files whose type is not recognized (`reveal`/`default`/command).
 
 | Variable | Effect |
 |---|---|
@@ -224,11 +274,14 @@ PI_OPEN_DRY=1 ~/.local/bin/pi-open 'pi-open://open?p=/home/you/Desktop'
 npm test          # node >= 22: TypeScript is stripped natively
 ```
 
-- `test/linkify.mjs` — Markdown transformer (paths, code fences, spaces, CJK, `:line` suffixes)
+- `test/linkify.mjs` — Markdown transformer (absolute/relative paths, local links, `file://`, line suffixes, CJK, parentheses)
 - `test/setup.mjs` — self-install path, in a throwaway `$HOME`
 - `test/images.mjs` — image path scanning, path-only transcript behaviour, `/copyimg` and popup dispatch
-- `test/openers.mjs` — per-extension dispatch chains in `bin/pi-open` (fake binaries, dry-run)
-- `test/platforms.mjs` — Windows/macOS paths, handler paths/installer, mac bundle, per-platform dispatch
+- `test/openers.mjs` — dispatch chains, line jump, config openers, smart detection, extra URI actions (fake binaries, dry-run)
+- `test/platforms.mjs` — Windows/macOS paths, handler paths/installer, mac bundle version, per-platform dispatch
+- `test/commands.mjs` — extension slash commands, URI generation, path completion
+
+Total: 193 assertions.
 
 ## Uninstall
 

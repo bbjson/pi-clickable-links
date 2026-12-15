@@ -1,6 +1,8 @@
 // Tests for Windows/macOS compatibility: path scanning, handler paths/installer,
 // and pi-open per-platform dispatch (dry-run with fake binaries).
 import assert from "node:assert/strict";
+
+const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : existsSync("/usr/bin/python3") ? "/usr/bin/python3" : "python3");
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -71,6 +73,11 @@ for (const platform of ["win", "mac"]) {
 	eq(`${platform} handler content`, readFileSync(expected, "utf8"), readFileSync(join(root, "bin", "pi-open"), "utf8"));
 	ok(`${platform} python returned`, first.python === "/usr/bin/python3", String(first.python));
 	ok(`${platform} registration called`, calls.some((c) => c.includes("--install-protocol")), JSON.stringify(calls));
+	ok(
+		`${platform} registration passes package version`,
+		calls.some((c) => c.some((arg) => String(arg).startsWith("--app-version="))),
+		JSON.stringify(calls),
+	);
 	if (platform === "mac") {
 		ok("mac handler executable", (statSync(expected).mode & 0o111) !== 0);
 	}
@@ -133,7 +140,7 @@ function runOpen(platform, target, binDir, home) {
 		PI_OPEN_DRY: "1",
 		PATH: binDir,
 	};
-	const res = spawnSync("/usr/bin/python3", ["bin/pi-open", target], { env, encoding: "utf8" });
+	const res = spawnSync(PYTHON, ["bin/pi-open", target], { env, encoding: "utf8" });
 	assert.equal(res.status, 0, `pi-open failed for ${platform} ${target}: ${res.stderr}`);
 	return res.stderr;
 }
@@ -156,6 +163,11 @@ check("mac fallback mp4 open", runOpen("mac", files.mp4, emptyBin, macHome), `[d
 check("mac fallback txt open -t", runOpen("mac", files.txt, emptyBin, macHome), `[dry] open -t ${files.txt}`);
 check("mac fallback ts open -t", runOpen("mac", files.ts, emptyBin, macHome), `[dry] open -t ${files.ts}`);
 check("mac fallback png popup", runOpen("mac", files.png, emptyBin, macHome), "[dry] show image popup");
+check(
+	"mac line jump -> code --goto",
+	runOpen("mac", `${files.ts}:42:3`, fullBin, macHome),
+	`[dry] ${join(fullBin, "code")} --goto ${files.ts}:42:3`,
+);
 
 const winHome = mkdtempSync(join(tmpdir(), "pcl-win-"));
 const winBin = makeBin("bin-win", ["code", "mpv", "vlc", "xdg-open"]);
@@ -172,10 +184,15 @@ check("win fallback mp4 startfile", runOpen("win", files.mp4, emptyBin, winHome)
 check("win fallback ts startfile", runOpen("win", files.ts, emptyBin, winHome), `[dry] startfile ${files.ts}`);
 check("win fallback txt startfile", runOpen("win", files.txt, emptyBin, winHome), `[dry] startfile ${files.txt}`);
 check("win fallback png popup", runOpen("win", files.png, emptyBin, winHome), "[dry] show image popup");
+check(
+	"win line jump -> code --goto",
+	runOpen("win", `${files.ts}:42:3`, winBin, winHome),
+	`[dry] ${join(winBin, "code")} --goto ${files.ts}:42:3`,
+);
 
 // 5. --install-protocol: macOS bundle creation (dry-run, under fake HOME), Windows registration dry-run
 const bundleHome = mkdtempSync(join(tmpdir(), "pcl-bundle-"));
-const macInstall = spawnSync("/usr/bin/python3", ["bin/pi-open", "--install-protocol"], {
+const macInstall = spawnSync(PYTHON, ["bin/pi-open", "--install-protocol", "--app-version=9.9.9"], {
 	env: { ...process.env, HOME: bundleHome, PI_OPEN_PLATFORM: "mac", PI_OPEN_DRY: "1", PATH: emptyBin },
 	encoding: "utf8",
 });
@@ -183,10 +200,12 @@ ok("mac bundle install rc", macInstall.status === 0, macInstall.stderr);
 const plist = join(bundleHome, "Applications", "PiOpen.app", "Contents", "Info.plist");
 const bundleExe = join(bundleHome, "Applications", "PiOpen.app", "Contents", "MacOS", "pi-open");
 ok("mac bundle plist exists", existsSync(plist));
-ok("mac bundle registers pi-open scheme", readFileSync(plist, "utf8").includes("<string>pi-open</string>"));
+const plistText = readFileSync(plist, "utf8");
+ok("mac bundle registers pi-open scheme", plistText.includes("<string>pi-open</string>"));
+ok("mac bundle version synced", plistText.includes("<string>9.9.9</string>"));
 ok("mac bundle exe exists and executable", existsSync(bundleExe) && (statSync(bundleExe).mode & 0o111) !== 0);
 
-const winInstall = spawnSync("/usr/bin/python3", ["bin/pi-open", "--install-protocol"], {
+const winInstall = spawnSync(PYTHON, ["bin/pi-open", "--install-protocol"], {
 	env: { ...process.env, HOME: winHome, PI_OPEN_PLATFORM: "win", PI_OPEN_DRY: "1", PATH: emptyBin },
 	encoding: "utf8",
 });

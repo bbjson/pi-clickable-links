@@ -11,6 +11,15 @@ Klickbare **Dateipfade**, **URLs** und **Bildpfade** in [pi](https://pi.dev)-Tra
 
 Das Transkript selbst zeigt nur Pfadtext; nichts wird inline gezeichnet. Nichts wird hochgeladen; der Modellkontext bleibt unverändert.
 
+## Neu in v1.7.0
+
+- **Zeilensprung**: `pfad/datei.ts:42`, `:42:7` und `#L42C7` öffnen VS Code direkt in der Zeile (`code --goto`).
+- **Relative Pfade** (`src/main.ts`, `./README.md`) werden relativ zu pi's cwd aufgelöst; lokale Markdown-Links (`[doc](/abs/pfad)`, `[doc](file:///abs/pfad)`) und `file://`-URLs werden ebenfalls klickbar gemacht.
+- **Bild-Popup**: Mausrad oder `+`/`-` zoomt um den Cursor, Ziehen verschiebt, `0`/`f` passt an, `1` = 100 %; GIF/WebP-Animationen laufen; `←`/`→` wechselt Bilder im Ordner, `BackSpace`/`u` öffnet das vorherige Bild aus dem Verlauf; `Ctrl+C`/Rechtsklick kopiert das Bild, `Ctrl+Shift+C`/`p` den Pfad, `e`/`Ctrl+O` öffnet extern, `r`/`Ctrl+E` zeigt im Dateimanager.
+- **Intelligente Erkennung**: Dateien ohne Endung per Shebang/Text, unbekannte Endungen per Magic Bytes (PDF/PNG/ZIP/…); `.ts` unterscheidet TypeScript von MPEG-TS-Video.
+- **Neue Befehle**: `/reveal <pfad>`, `/open-with <app> <pfad>`, `/copypath <pfad>`, `/copyfile <pfad>`, `/copypaths <pfad>…`; `/open` hat Pfadvervollständigung.
+- **Konfiguration**: `~/.pi/agent/pi-clickable-links.json` mit `openers`, `categories`, `unknown`; Windows: `install.ps1`; CI unter `.github/workflows/ci.yml`.
+
 ## Installation
 
 ```bash
@@ -61,7 +70,7 @@ Zwischenablage: `xclip`/`wl-copy` (Linux), `pbcopy`/`osascript` (macOS), PowerSh
 ## Tests
 
 ```bash
-npm test   # 143 Zusicherungen: linkify, setup, images, openers, platforms
+npm test   # 193 Zusicherungen: linkify, setup, images, openers, platforms
 ```
 
 ## Lizenz

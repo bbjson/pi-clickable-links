@@ -11,6 +11,15 @@ Rutas de **archivos**, **URLs** y **rutas de imagen** clicables en las transcrip
 
 La transcripción solo muestra texto de ruta; no se dibuja nada en línea. No se envía nada; el contexto del modelo no cambia.
 
+## Novedades en v1.7.0
+
+- **Salto a línea**: `ruta/archivo.ts:42`, `:42:7` y `#L42C7` abren VS Code en esa línea (`code --goto`).
+- **Rutas relativas** (`src/main.ts`, `./README.md`) se resuelven contra el cwd de pi; los enlaces Markdown locales (`[doc](/abs/ruta)`, `[doc](file:///abs/ruta)`) y URLs `file://` también se vuelven clicables.
+- **Popup de imagen**: rueda o `+`/`-` zoom alrededor del cursor, arrastrar desplaza, `0`/`f` ajusta, `1` = 100 %; animaciones GIF/WebP; `←`/`→` cambia de imagen en la carpeta, `BackSpace`/`u` abre la imagen reciente anterior; `Ctrl+C`/clic derecho copia la imagen, `Ctrl+Shift+C`/`p` la ruta, `e`/`Ctrl+O` abre externo, `r`/`Ctrl+E` revela en el gestor.
+- **Detección inteligente**: archivos sin extensión por shebang/texto, extensiones desconocidas por bytes mágicos (PDF/PNG/ZIP/…); `.ts` distingue TypeScript de vídeo MPEG-TS.
+- **Nuevos comandos**: `/reveal <ruta>`, `/open-with <app> <ruta>`, `/copypath <ruta>`, `/copyfile <ruta>`, `/copypaths <ruta>…`; `/open` con autocompletado de rutas.
+- **Configuración**: `~/.pi/agent/pi-clickable-links.json` (`openers`, `categories`, `unknown`); Windows: `install.ps1`; CI en `.github/workflows/ci.yml`.
+
 ## Instalación
 
 ```bash
@@ -61,7 +70,7 @@ Portapapeles: `xclip`/`wl-copy` (Linux), `pbcopy`/`osascript` (macOS), PowerShel
 ## Pruebas
 
 ```bash
-npm test   # 143 aserciones: linkify, setup, images, openers, platforms
+npm test   # 193 aserciones: linkify, setup, images, openers, platforms
 ```
 
 ## Licencia

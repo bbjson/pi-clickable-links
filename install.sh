@@ -39,8 +39,9 @@ mkdir -p "$BIN_DIR"
 install -m 0755 "$REPO_DIR/bin/pi-open" "$HANDLER"
 
 if [ "$OS_NAME" = "Darwin" ]; then
+  APP_VERSION="$(python3 -c "import json;print(json.load(open('$REPO_DIR/package.json'))['version'])" 2>/dev/null || echo 1.0.0)"
   echo "==> Registering pi-open:// via ~/Applications/PiOpen.app"
-  python3 "$HANDLER" --install-protocol
+  python3 "$HANDLER" --install-protocol "--app-version=$APP_VERSION"
 else
   echo "==> Registering pi-open:// scheme handler"
   mkdir -p "$APPS_DIR"

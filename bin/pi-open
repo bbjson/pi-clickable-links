@@ -30,8 +30,11 @@
 调试：PI_OPEN_DRY=1 只打印将要执行的动作，不真的打开。
 """
 import hashlib
+import json
 import mimetypes
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -154,6 +157,46 @@ SPECIAL_BASENAMES = {
     ".bash_profile": "code", ".zshrc": "code", ".zprofile": "code", ".profile": "code",
     ".vimrc": "code", ".xinitrc": "code", ".xresources": "code", ".htaccess": "code",
 }
+
+CONFIG_CACHE = None
+
+
+def config_candidates() -> list[str]:
+    paths: list[str] = []
+    if IS_WIN:
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            paths.append(os.path.join(appdata, "pi-clickable-links", "config.json"))
+    else:
+        xdg = os.environ.get("XDG_CONFIG_HOME")
+        if xdg:
+            paths.append(os.path.join(xdg, "pi-clickable-links", "config.json"))
+        paths.append(os.path.expanduser("~/.config/pi-clickable-links/config.json"))
+    paths.append(os.path.expanduser("~/.pi/agent/pi-clickable-links.json"))
+    return paths
+
+
+def load_config() -> dict:
+    global CONFIG_CACHE
+    if CONFIG_CACHE is not None:
+        return CONFIG_CACHE
+    cfg: dict = {}
+    for path in config_candidates():
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(data, dict):
+            continue
+        for key, value in data.items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key] = {**cfg[key], **value}
+            else:
+                cfg[key] = value
+    CONFIG_CACHE = cfg
+    return cfg
+
 
 # Candidate app chains per platform (first available wins; empty -> system default).
 if IS_WIN:
@@ -377,8 +420,42 @@ def open_image_default(path: str) -> int:
     return rc if rc is not None else open_default(path)
 
 
+RECENT_LIMIT = 100
+
+
+def recent_images_file() -> str:
+    if IS_WIN:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache")
+        return os.path.join(base, "pi-clickable-links", "recent-images.txt")
+    return os.path.expanduser("~/.cache/pi-clickable-links/recent-images.txt")
+
+
+def read_recent_images() -> list[str]:
+    try:
+        with open(recent_images_file(), encoding="utf-8") as fh:
+            lines = [line.strip() for line in fh if line.strip()]
+    except OSError:
+        return []
+    return [path for path in lines if os.path.isfile(path)]
+
+
+def record_recent_image(path: str) -> None:
+    if DRY:
+        return
+    abs_path = os.path.abspath(path)
+    items = [abs_path] + [p for p in read_recent_images() if os.path.abspath(p) != abs_path]
+    items = items[:RECENT_LIMIT]
+    try:
+        os.makedirs(os.path.dirname(recent_images_file()), exist_ok=True)
+        with open(recent_images_file(), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(items))
+    except OSError:
+        pass
+
+
 def spawn_image_popup(path: str) -> int:
     """Open a detached native popup window showing the image (non-blocking)."""
+    record_recent_image(path)
     if DRY:
         log(f"[dry] show image popup {path}")
         return 0
@@ -395,79 +472,490 @@ def spawn_image_popup(path: str) -> int:
         return 1
 
 
+def image_siblings(path: str) -> list[str]:
+    """Image files in the same folder, sorted, including the current path."""
+    folder = os.path.dirname(os.path.abspath(path)) or os.curdir
+    exts = IMAGE_EXTS | VECTOR_IMAGE_EXTS
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return [os.path.abspath(path)]
+    out: list[str] = []
+    for name in names:
+        full = os.path.join(folder, name)
+        if os.path.splitext(name)[1].lower() in exts and os.path.isfile(full):
+            out.append(os.path.abspath(full))
+    cur = os.path.abspath(path)
+    if cur not in out:
+        out.append(cur)
+        out.sort()
+    return out
+
+
 def run_image_popup(path: str) -> int:
-    """Tkinter image popup: pixel-accurate view, click/Esc closes, Ctrl+C copies."""
+    """Tk image popup: zoom/pan, animation, prev/next, copy, open/reveal shortcuts."""
     if not os.path.isfile(path):
         notify(f"图片不存在：{path}")
         return 1
+    if not IS_WIN and not IS_MAC:
+        # The image popup has no text input; bypass fcitx/ibus XIM so single-key
+        # shortcuts (q, f, 1, 0, +, -, p, e, r, u) are delivered to Tk.
+        os.environ["XMODIFIERS"] = "@im=none"
+        os.environ["GTK_IM_MODULE"] = "none"
+        os.environ["QT_IM_MODULE"] = "none"
     try:
         import tkinter as tk
         from PIL import Image, ImageTk
     except Exception as exc:  # noqa: BLE001
         log(f"pi-open: tkinter/Pillow 不可用: {exc}")
         return open_image_default(path)
+
+    def load_frames(img_path: str):
+        im = Image.open(img_path)
+        frames = []
+        durations = []
+        total = min(int(getattr(im, "n_frames", 1) or 1), 240)
+        for idx in range(total):
+            try:
+                im.seek(idx)
+            except Exception:  # noqa: BLE001
+                break
+            try:
+                dur = int(im.info.get("duration", 100) or 100)
+            except Exception:  # noqa: BLE001
+                dur = 100
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                frame = im.convert("RGBA")
+            else:
+                frame = im.convert("RGB")
+            frames.append(frame)
+            durations.append(max(20, dur))
+        if not frames:
+            raise ValueError("no frames")
+        return frames, durations
+
     try:
-        im = Image.open(path)
-        im.load()
+        frames, durations = load_frames(path)
     except Exception as exc:  # noqa: BLE001
-        log(f"pi-open: 无法读取图片 {path}: {exc}")
+        log(f"pi-open: 无法在弹窗读取图片 {path}: {exc}")
         return open_image_default(path)
 
-    width, height = im.size
-    if width <= 0 or height <= 0:
-        return 1
     max_w, max_h = 1400, 900
-    scale = min(1.0, max_w / width, max_h / height)
-    if scale < 1.0:
-        show_w = max(1, int(width * scale))
-        show_h = max(1, int(height * scale))
-        im = im.resize((show_w, show_h), Image.LANCZOS)
-    else:
-        show_w, show_h = width, height
-    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
-        display_im = im.convert("RGBA")
-    else:
-        display_im = im.convert("RGB")
+    frame_w, frame_h = frames[0].size
+    fit = min(1.0, max_w / frame_w, max_h / frame_h) if frame_w and frame_h else 1.0
+    canvas_w = max(120, int(round(frame_w * fit)))
+    canvas_h = max(80, int(round(frame_h * fit)))
+
+    current_path = os.path.abspath(path)
+    siblings = image_siblings(current_path)
+    sib_index = siblings.index(current_path) if current_path in siblings else 0
+    frame_index = 0
+    zoom = fit
+    offset_x = 0.0
+    offset_y = 0.0
+    anim_job = None
+    flash_job = None
+    photo = None
 
     bg = "#141416"
     root = tk.Tk()
     root.configure(bg=bg)
-    root.title(f"{os.path.basename(path)}  {width}×{height}  ·  点击/Esc 关闭 · Ctrl+C 复制")
-    photo = ImageTk.PhotoImage(display_im)
-    canvas = tk.Canvas(root, width=show_w, height=show_h, bg=bg, highlightthickness=0, bd=0)
+    root.title(os.path.basename(current_path))
+    canvas = tk.Canvas(root, width=canvas_w, height=canvas_h, bg=bg, highlightthickness=0, bd=0)
     canvas.pack(fill="both", expand=True)
-    canvas.create_image(0, 0, anchor="nw", image=photo)
-    canvas.image = photo  # keep alive
 
     root.update_idletasks()
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
     px, py = root.winfo_pointerxy()
-    x = max(0, min(sw - show_w, px - show_w // 2))
-    y = max(0, min(sh - show_h, py - show_h // 2))
-    root.geometry(f"{show_w}x{show_h}+{x}+{y}")
+    x = max(0, min(sw - canvas_w, px - canvas_w // 2))
+    y = max(0, min(sh - canvas_h, py - canvas_h // 2))
+    root.geometry(f"{canvas_w}x{canvas_h}+{x}+{y}")
 
-    base_title = root.title()
+    def title_text() -> str:
+        w, h = frames[frame_index].size
+        anim = "▶ " if len(frames) > 1 else ""
+        return (
+            f"{anim}{os.path.basename(current_path)}  {w}×{h}  ·  {int(round(zoom * 100))}%  ·  "
+            f"{sib_index + 1}/{len(siblings)}"
+        )
+
+    def redraw() -> None:
+        nonlocal photo
+        frame = frames[frame_index]
+        w, h = frame.size
+        tw = max(1, int(round(w * zoom)))
+        th = max(1, int(round(h * zoom)))
+        if tw != w or th != h:
+            display = frame.resize((tw, th), Image.LANCZOS)
+        else:
+            display = frame
+        photo = ImageTk.PhotoImage(display)
+        canvas.delete("all")
+        dx = (canvas_w - tw) // 2 + int(offset_x)
+        dy = (canvas_h - th) // 2 + int(offset_y)
+        canvas.create_image(dx, dy, anchor="nw", image=photo)
+        canvas.image = photo
+        root.title(title_text())
+
+    def fit_zoom() -> float:
+        w, h = frames[frame_index].size
+        return min(1.0, canvas_w / max(1, w), canvas_h / max(1, h))
+
+    def set_zoom(new_zoom: float, cx: float | None = None, cy: float | None = None) -> None:
+        nonlocal zoom, offset_x, offset_y
+        new_zoom = max(0.02, min(8.0, new_zoom))
+        if abs(new_zoom - zoom) < 1e-4:
+            return
+        if cx is not None and cy is not None:
+            rel_x = (cx - canvas_w / 2 - offset_x) / zoom
+            rel_y = (cy - canvas_h / 2 - offset_y) / zoom
+            offset_x = cx - canvas_w / 2 - rel_x * new_zoom
+            offset_y = cy - canvas_h / 2 - rel_y * new_zoom
+        zoom = new_zoom
+        redraw()
+
+    def flash(msg: str) -> None:
+        nonlocal flash_job
+        if flash_job:
+            try:
+                root.after_cancel(flash_job)
+            except Exception:  # noqa: BLE001
+                pass
+        root.title(msg)
+        flash_job = root.after(1500, redraw)
+
+    def stop_anim() -> None:
+        nonlocal anim_job
+        if anim_job:
+            try:
+                root.after_cancel(anim_job)
+            except Exception:  # noqa: BLE001
+                pass
+            anim_job = None
+
+    def tick_anim() -> None:
+        nonlocal anim_job, frame_index
+        if len(frames) <= 1:
+            anim_job = None
+            return
+        frame_index = (frame_index + 1) % len(frames)
+        redraw()
+        anim_job = root.after(durations[frame_index], tick_anim)
+
+    def start_anim() -> None:
+        nonlocal anim_job
+        if len(frames) > 1:
+            anim_job = root.after(durations[frame_index], tick_anim)
+
+    def load_path(new_path: str) -> None:
+        nonlocal current_path, frames, durations, frame_index, zoom, offset_x, offset_y, siblings, sib_index
+        try:
+            new_frames, new_durations = load_frames(new_path)
+        except Exception as exc:  # noqa: BLE001
+            log(f"pi-open: 无法读取图片 {new_path}: {exc}")
+            return
+        stop_anim()
+        current_path = os.path.abspath(new_path)
+        frames, durations = new_frames, new_durations
+        frame_index = 0
+        offset_x = 0.0
+        offset_y = 0.0
+        siblings = image_siblings(current_path)
+        sib_index = siblings.index(current_path) if current_path in siblings else 0
+        zoom = fit_zoom()
+        redraw()
+        start_anim()
+
+    def navigate(step: int) -> None:
+        nonlocal sib_index
+        if len(siblings) <= 1:
+            return
+        sib_index = (sib_index + step) % len(siblings)
+        load_path(siblings[sib_index])
+
+    def open_recent_event(_event=None) -> None:
+        for candidate in read_recent_images():
+            if os.path.abspath(candidate) != current_path and os.path.isfile(candidate):
+                load_path(candidate)
+                return
 
     def close(_event=None) -> None:
+        stop_anim()
+        if flash_job:
+            try:
+                root.after_cancel(flash_job)
+            except Exception:  # noqa: BLE001
+                pass
         root.destroy()
 
     def copy_image_event(_event=None) -> None:
-        copy_image(path)
-        root.title(f"已复制到剪贴板 · {base_title}")
-        root.after(1500, lambda: root.title(base_title))
+        copy_image(current_path)
+        flash(f"已复制图片到剪贴板 · {os.path.basename(current_path)}")
+
+    def copy_path_event(_event=None) -> None:
+        copy_text(current_path)
+        flash(f"已复制路径 · {current_path}")
+
+    def open_external_event(_event=None) -> None:
+        open_default(current_path)
+        flash(f"已用系统默认程序打开 · {os.path.basename(current_path)}")
+
+    def reveal_event(_event=None) -> None:
+        reveal_in_file_manager(current_path)
+        flash(f"已在文件管理器中定位 · {os.path.basename(current_path)}")
+
+    def on_wheel(event) -> None:
+        delta = getattr(event, "delta", 0) or 0
+        num = getattr(event, "num", None)
+        if num == 4 or delta > 0:
+            set_zoom(zoom * 1.15, event.x, event.y)
+        else:
+            set_zoom(zoom / 1.15, event.x, event.y)
+
+    drag_state = {"x": 0, "y": 0, "moved": False, "ox": 0.0, "oy": 0.0}
+
+    def on_press(event) -> None:
+        drag_state.update(x=event.x, y=event.y, moved=False, ox=offset_x, oy=offset_y)
+
+    def on_motion(event) -> None:
+        nonlocal offset_x, offset_y
+        if abs(event.x - drag_state["x"]) + abs(event.y - drag_state["y"]) > 3:
+            drag_state["moved"] = True
+        offset_x = drag_state["ox"] + (event.x - drag_state["x"])
+        offset_y = drag_state["oy"] + (event.y - drag_state["y"])
+        redraw()
+
+    def on_release(_event=None) -> None:
+        if not drag_state["moved"]:
+            close()
 
     root.bind("<Escape>", close)
-    root.bind("q", close)
+    root.bind("<KeyPress-q>", close)
     root.bind("<Return>", close)
+    root.bind("<KeyPress-plus>", lambda e: set_zoom(zoom * 1.25))
+    root.bind("<KeyPress-equal>", lambda e: set_zoom(zoom * 1.25))
+    root.bind("<KeyPress-KP_Add>", lambda e: set_zoom(zoom * 1.25))
+    root.bind("<KeyPress-minus>", lambda e: set_zoom(zoom / 1.25))
+    root.bind("<KeyPress-KP_Subtract>", lambda e: set_zoom(zoom / 1.25))
+    root.bind("<Control-plus>", lambda e: set_zoom(zoom * 1.25))
+    root.bind("<Control-equal>", lambda e: set_zoom(zoom * 1.25))
+    root.bind("<Control-minus>", lambda e: set_zoom(zoom / 1.25))
+    root.bind("<Control-0>", lambda e: set_zoom(fit_zoom()))
+    root.bind("<Control-1>", lambda e: set_zoom(1.0))
+    root.bind("<KeyPress-0>", lambda e: set_zoom(fit_zoom()))
+    root.bind("<KeyPress-f>", lambda e: set_zoom(fit_zoom()))
+    root.bind("<KeyPress-1>", lambda e: set_zoom(1.0))
+    root.bind("<Left>", lambda e: navigate(-1))
+    root.bind("<Right>", lambda e: navigate(1))
+    root.bind("<BackSpace>", open_recent_event)
+    root.bind("<KeyPress-u>", open_recent_event)
     root.bind("<Control-c>", copy_image_event)
     root.bind("<Control-C>", copy_image_event)
-    canvas.bind("<Button-1>", close)
+    root.bind("<Control-Shift-c>", copy_path_event)
+    root.bind("<Control-Shift-C>", copy_path_event)
+    root.bind("<KeyPress-p>", copy_path_event)
+    root.bind("<KeyPress-e>", open_external_event)
+    root.bind("<Control-o>", open_external_event)
+    root.bind("<KeyPress-r>", reveal_event)
+    root.bind("<Control-e>", reveal_event)
+    canvas.bind("<ButtonPress-1>", on_press)
+    canvas.bind("<B1-Motion>", on_motion)
+    canvas.bind("<ButtonRelease-1>", on_release)
     canvas.bind("<Button-3>", copy_image_event)
+    canvas.bind("<MouseWheel>", on_wheel)
+    canvas.bind("<Button-4>", on_wheel)
+    canvas.bind("<Button-5>", on_wheel)
     root.attributes("-topmost", True)
     root.after(300, lambda: root.attributes("-topmost", False))
     root.focus_force()
+    redraw()
+    start_anim()
     root.mainloop()
     return 0
+
+
+def looks_like_mpeg_ts(path: str) -> bool:
+    """.ts that looks like an MPEG transport stream (sync byte 0x47, binary) vs TypeScript text."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(377)
+    except Exception:  # noqa: BLE001
+        return False
+    return len(head) >= 189 and head[0] == 0x47 and head[188] == 0x47 and b"\x00" in head
+
+
+def magic_category(path: str) -> str | None:
+    """Content-based detection for unknown extensions."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(512)
+    except Exception:  # noqa: BLE001
+        return None
+    if not head:
+        return None
+    if head.startswith(b"%PDF-"):
+        return "document"
+    if (
+        head.startswith(b"\x89PNG\r\n\x1a\n")
+        or head.startswith(b"\xff\xd8\xff")
+        or head.startswith((b"GIF87a", b"GIF89a"))
+        or (head.startswith(b"RIFF") and head[8:12] == b"WEBP")
+        or head.startswith(b"BM")
+        or head.startswith((b"II*\x00", b"MM\x00*"))
+    ):
+        return "image"
+    if (
+        head.startswith(b"PK\x03\x04")
+        or head.startswith(b"7z\xbc\xaf'\x1c")
+        or head.startswith(b"Rar!")
+        or head.startswith(b"\x1f\x8b")
+        or head.startswith(b"BZh")
+        or head.startswith(b"\xfd7zXZ\x00")
+        or head.startswith(b"\x28\xb5\x2f\xfd")
+    ):
+        return "archive"
+    if head.startswith((b"\x7fELF", b"MZ")):
+        return "reveal"
+    return None
+
+
+def sniff_text_category(path: str) -> str | None:
+    """Shebang / UTF-8 sniffing for extensionless files."""
+    if os.path.splitext(path)[1]:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(4096)
+    except Exception:  # noqa: BLE001
+        return None
+    if not head:
+        return "plain"
+    if head.startswith(b"#!"):
+        return "code"
+    if b"\x00" in head:
+        return None
+    try:
+        head.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "plain"
+
+
+def category_for(path: str) -> str:
+    base = os.path.basename(path).lower()
+    special = SPECIAL_BASENAMES.get(base)
+    if special:
+        return special
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".ts":
+        return "video" if looks_like_mpeg_ts(path) else "code"
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext in VECTOR_IMAGE_EXTS:
+        return "vector"
+    if ext in VIDEO_EXTS:
+        return "video"
+    if ext in AUDIO_EXTS:
+        return "audio"
+    if ext in PDF_EXTS:
+        return "document"
+    if ext in EBOOK_EXTS:
+        return "ebook"
+    if ext in ARCHIVE_EXTS:
+        return "archive"
+    if ext in FONT_EXTS:
+        return "font"
+    if ext in MODEL_EXTS:
+        return "model"
+    if ext in CAD_EXTS:
+        return "cad"
+    if ext in DATABASE_EXTS:
+        return "database"
+    if ext in OFFICE_EXTS:
+        return "office"
+    if ext in HTML_EXTS:
+        return "html"
+    if ext in PLAIN_TEXT_EXTS:
+        return "plain"
+    if ext in CODE_EXTS:
+        return "code"
+    magic = magic_category(path)
+    if magic:
+        return magic
+    sniff = sniff_text_category(path)
+    if sniff:
+        return sniff
+    return "other"
+
+
+def custom_argv(parts: list[str], path: str, line: int = 0, col: int = 0) -> list[str] | None:
+    if not parts:
+        return None
+    exe = command_exists(parts[0])
+    if not exe:
+        return None
+    argv = [exe]
+    used_placeholder = False
+    for part in parts[1:]:
+        if any(token in part for token in ("{path}", "{line}", "{col}")):
+            used_placeholder = True
+            part = (
+                part.replace("{path}", path)
+                .replace("{line}", str(line or 1))
+                .replace("{col}", str(col or 1))
+            )
+        argv.append(part)
+    if not used_placeholder:
+        argv.append(f"{path}:{line}:{col or 1}" if line else path)
+    return argv
+
+
+def open_with_app(app_cmd: str, path: str, line: int = 0, col: int = 0) -> int:
+    try:
+        parts = shlex.split(app_cmd, posix=True)
+    except ValueError:
+        parts = app_cmd.split()
+    argv = custom_argv(parts, path, line, col)
+    if not argv:
+        log(f"pi-open: 找不到程序 {parts[0] if parts else app_cmd}")
+        return 1
+    return run(argv)
+
+
+def apply_custom_action(path: str, category: str, ext: str, line: int = 0, col: int = 0) -> int | None:
+    cfg = load_config()
+    value = None
+    openers = cfg.get("openers") if isinstance(cfg.get("openers"), dict) else {}
+    for key in (os.path.basename(path).lower(), ext):
+        if key in openers:
+            value = openers[key]
+            break
+    if value is None:
+        categories = cfg.get("categories") if isinstance(cfg.get("categories"), dict) else {}
+        if category in categories:
+            value = categories[category]
+    if value is None and category == "other":
+        value = cfg.get("unknown")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    cmd = value.strip()
+    if cmd in ("popup", "image_popup", "image-popup"):
+        return spawn_image_popup(path)
+    if cmd in ("default", "osdefault", "system"):
+        return open_default(path)
+    if cmd in ("reveal", "filemanager", "file-manager"):
+        return reveal_in_file_manager(path)
+    try:
+        parts = shlex.split(cmd, posix=True)
+    except ValueError:
+        parts = cmd.split()
+    if not parts:
+        return None
+    if not command_exists(parts[0]):
+        log(f"pi-open: 自定义程序未找到 {parts[0]}，回退默认打开方式")
+        return None
+    argv = custom_argv(parts, path, line, col)
+    return run(argv) if argv else None
 
 
 def open_plain_text(path: str) -> int:
@@ -479,7 +967,15 @@ def open_plain_text(path: str) -> int:
     return open_default(path)
 
 
-def open_code(path: str) -> int:
+def open_code(path: str, line: int = 0, col: int = 0) -> int:
+    if line:
+        for name in CODE_EDITORS:
+            exe = command_exists(name)
+            if not exe:
+                continue
+            if name == "code":
+                return run([exe, "--goto", f"{path}:{line}:{col or 1}"])
+            return run([exe, path])
     rc = run_first(CODE_EDITORS, path)
     if rc is not None:
         return rc
@@ -488,58 +984,58 @@ def open_code(path: str) -> int:
     return open_default(path)
 
 
-def open_file(path: str) -> int:
-    """按扩展名/文件名分派到对应查看器，找不到时退回系统默认程序 / 文件管理器。"""
-    base = os.path.basename(path).lower()
-    special = SPECIAL_BASENAMES.get(base)
-    if special == "code":
-        return open_code(path)
-    if special == "plain":
-        return open_plain_text(path)
-
+def open_file(path: str, line: int = 0, col: int = 0) -> int:
+    """按扩展名/文件名/内容分派到对应查看器，支持配置覆盖和行号跳转。"""
     ext = os.path.splitext(path)[1].lower()
+    category = category_for(path)
 
-    if ext in IMAGE_EXTS:
+    custom = apply_custom_action(path, category, ext, line, col)
+    if custom is not None:
+        return custom
+
+    if category == "image":
         return spawn_image_popup(path)
-    if ext in VECTOR_IMAGE_EXTS:
+    if category == "vector":
         rc = run_first(VECTOR_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in VIDEO_EXTS or ext in AUDIO_EXTS:
+    if category in ("video", "audio"):
         rc = run_first(MEDIA_APPS, path, {"mpv": ["--force-window=yes"]})
         return rc if rc is not None else open_default(path)
-    if ext in PDF_EXTS:
+    if category == "document":
         rc = run_first(PDF_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in EBOOK_EXTS:
+    if category == "ebook":
         rc = run_first(EBOOK_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in ARCHIVE_EXTS:
+    if category == "archive":
         rc = run_first(ARCHIVE_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in FONT_EXTS:
+    if category == "font":
         rc = run_first(FONT_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in MODEL_EXTS:
+    if category == "model":
         rc = run_first(MODEL_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in CAD_EXTS:
+    if category == "cad":
         rc = run_first(CAD_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in DATABASE_EXTS:
+    if category == "database":
         rc = run_first(DATABASE_APPS, path)
         return rc if rc is not None else open_default(path)
-    if ext in OFFICE_EXTS or ext in HTML_EXTS:
+    if category in ("office", "html"):
         return open_default(path)
-    if ext in PLAIN_TEXT_EXTS:
+    if category == "plain":
         return open_plain_text(path)
-    if ext in CODE_EXTS:
-        return open_code(path)
+    if category == "code":
+        return open_code(path, line, col)
+    if category == "reveal":
+        return reveal_in_file_manager(path)
 
     mime = mimetypes.guess_type(path)[0] or ""
     if mime.startswith("text/"):
         return open_plain_text(path)
     if mime in ("application/json", "application/xml", "application/javascript", "application/x-shellscript"):
-        return open_code(path)
+        return open_code(path, line, col)
     return open_default(path)
 
 
@@ -700,7 +1196,7 @@ def copy_image(path: str) -> int:
 # Protocol registration (macOS app bundle / Windows registry)
 # ---------------------------------------------------------------------------
 
-def install_protocol_macos(script_path: str) -> int:
+def install_protocol_macos(script_path: str, version: str = "1.0.0") -> int:
     """Create ~/Applications/PiOpen.app and register pi-open:// with LaunchServices."""
     app_dir = os.path.expanduser("~/Applications/PiOpen.app")
     contents = os.path.join(app_dir, "Contents")
@@ -713,7 +1209,7 @@ def install_protocol_macos(script_path: str) -> int:
         dst.write(data)
     os.chmod(target, 0o755)
 
-    info_plist = """<?xml version="1.0" encoding="UTF-8"?>
+    info_plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -723,7 +1219,7 @@ def install_protocol_macos(script_path: str) -> int:
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>PiOpen</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.5.0</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSBackgroundOnly</key><true/>
   <key>CFBundleURLTypes</key>
@@ -757,7 +1253,7 @@ def install_protocol_macos(script_path: str) -> int:
         return 1
 
 
-def install_protocol_windows(script_path: str) -> int:
+def install_protocol_windows(script_path: str, version: str = "1.0.0") -> int:
     """Register pi-open:// under HKCU\\Software\\Classes\\pi-open."""
     if os.name != "nt":
         if DRY:
@@ -791,17 +1287,33 @@ def install_protocol_windows(script_path: str) -> int:
         return 1
 
 
-def install_protocol(script_path: str | None = None) -> int:
+def install_protocol(script_path: str | None = None, version: str = "1.0.0") -> int:
     path = os.path.abspath(script_path or __file__)
     if PLATFORM == "mac":
-        return install_protocol_macos(path)
+        return install_protocol_macos(path, version)
     if PLATFORM == "win":
-        return install_protocol_windows(path)
+        return install_protocol_windows(path, version)
     if DRY:
         log(f"[dry] register Linux protocol for {path}")
         return 0
     log("pi-open: Linux 下请使用 install.sh 注册协议")
     return 1
+
+
+def copy_file_content(path: str) -> int:
+    if not os.path.isfile(path):
+        notify(f"文件不存在：{path}")
+        return 1
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            content = fh.read()
+    except Exception as exc:  # noqa: BLE001
+        log(f"pi-open: 无法读取文件 {path}: {exc}")
+        return 1
+    rc = copy_text(content)
+    if rc == 0:
+        notify(f"已复制文件内容：{os.path.basename(path)}")
+    return rc
 
 
 def nearest_existing(path: str) -> str | None:
@@ -825,6 +1337,10 @@ def handle_uri(uri: str) -> int:
             # 也允许 pi-open:///abs/path 这种形式
             raw = urllib.parse.unquote(parsed.path)
         action = (parsed.netloc or "open").lower()
+        raw_line = (qs.get("line") or ["0"])[0]
+        raw_col = (qs.get("col") or ["0"])[0]
+        line = int(raw_line) if str(raw_line).isdigit() else 0
+        col = int(raw_col) if str(raw_col).isdigit() else 0
         if action in ("copy", "copyimage", "copy-image"):
             if not raw:
                 notify("没有解析出图片路径")
@@ -841,7 +1357,36 @@ def handle_uri(uri: str) -> int:
             else:
                 notify("复制路径失败")
             return rc
-        return handle_path(raw)
+        if action in ("reveal", "filemanager", "file-manager"):
+            if not raw:
+                notify("没有解析出路径")
+                return 2
+            return reveal_in_file_manager(resolve_path(raw))
+        if action in ("openwith", "open-with"):
+            if not raw:
+                notify("没有解析出路径")
+                return 2
+            app = (qs.get("app") or [""])[0]
+            if not app:
+                notify("没有指定程序")
+                return 2
+            return open_with_app(app, resolve_path(raw), line, col)
+        if action in ("copyfile", "copy-file"):
+            if not raw:
+                notify("没有解析出路径")
+                return 2
+            return copy_file_content(resolve_path(raw))
+        if action in ("copylist", "copypaths", "copy-paths"):
+            raws = qs.get("p") or qs.get("path") or []
+            if not raws:
+                notify("没有解析出路径")
+                return 2
+            targets = [resolve_path(item) for item in raws]
+            rc = copy_text("\n".join(targets))
+            if rc == 0:
+                notify(f"已复制 {len(targets)} 个路径到剪贴板")
+            return rc
+        return handle_path(raw, line, col)
 
     if parsed.scheme == "file":
         netloc = parsed.netloc
@@ -862,7 +1407,7 @@ def handle_uri(uri: str) -> int:
     return 3
 
 
-def handle_path(raw: str) -> int:
+def handle_path(raw: str, line: int = 0, col: int = 0) -> int:
     if not raw:
         notify("没有解析出路径")
         return 2
@@ -871,10 +1416,18 @@ def handle_path(raw: str) -> int:
     if not os.path.isabs(path):
         path = os.path.abspath(path)
 
+    if not os.path.exists(path):
+        # Direct `/open foo.ts:42` style line suffix
+        match = re.match(r"^(.*?)(?::(\d+)(?::(\d+))?)$", path)
+        if match and os.path.exists(match.group(1)):
+            path = match.group(1)
+            line = line or int(match.group(2))
+            col = col or int(match.group(3) or 0)
+
     if os.path.isdir(path):
         return open_dir(path)
     if os.path.isfile(path):
-        return open_file(path)
+        return open_file(path, line, col)
 
     exist = nearest_existing(os.path.dirname(path))
     if exist:
@@ -890,7 +1443,14 @@ def main(argv: list[str]) -> int:
             return 2
         return run_image_popup(argv[2])
     if len(argv) >= 2 and argv[1] == "--install-protocol":
-        return install_protocol(argv[2] if len(argv) >= 3 else None)
+        version = "1.0.0"
+        script_arg = None
+        for extra in argv[2:]:
+            if extra.startswith("--app-version="):
+                version = extra.split("=", 1)[1] or version
+            else:
+                script_arg = extra
+        return install_protocol(script_arg, version)
     if len(argv) < 2:
         log(__doc__)
         return 2

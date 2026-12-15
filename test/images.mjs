@@ -3,7 +3,7 @@
 // Run with: node test/images.mjs   (needs Node >= 22 for TypeScript stripping)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension, {
@@ -44,6 +44,15 @@ eq("non-image ignored", findImagePaths(textFile), []);
 eq("dedupe", findImagePaths(`${png} and ${png}`), [png]);
 eq("space in filename", findImagePaths(withSpace), [withSpace]);
 eq("inline code kept", findImagesInText(`\`${png}\``), [png]);
+mkdirSync(join(dir, "sub"));
+const relPng = join(dir, "sub", "rel.png");
+writeFileSync(relPng, "x");
+eq("relative image path", findImagePaths("see sub/rel.png", dir), [relPng]);
+eq(
+	"collect turn relative image",
+	collectTurnImages({ role: "assistant", content: [{ type: "text", text: "sub/rel.png" }] }, [], dir),
+	[relPng],
+);
 
 // 2. fenced code blocks are ignored
 eq("fenced ignored", findImagesInText("```\n" + png + "\n```"), []);

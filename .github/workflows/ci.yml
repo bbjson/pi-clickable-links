@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  full-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile handler
+        run: python -m py_compile bin/pi-open
+      - name: Full test suite
+        run: npm test
+      - name: Check npm tarball
+        run: npm pack --dry-run
+
+  macos-smoke:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile handler
+        run: python -m py_compile bin/pi-open
+      - name: Core tests
+        run: node test/linkify.mjs && node test/images.mjs && node test/commands.mjs
+
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile handler
+        run: python -m py_compile bin/pi-open
+      - name: Core tests
+        run: node test/linkify.mjs

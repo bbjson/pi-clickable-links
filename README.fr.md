@@ -11,6 +11,15 @@ Chemins de **fichiers**, **URLs** et **chemins d'image** cliquables dans les tra
 
 La transcription n'affiche que le texte du chemin ; rien n'est dessiné en ligne. Aucune donnée n'est envoyée ; le contexte du modèle reste inchangé.
 
+## Nouveau dans v1.7.0
+
+- **Saut à la ligne** : `chemin/fichier.ts:42`, `:42:7` et `#L42C7` ouvrent VS Code sur cette ligne (`code --goto`).
+- **Chemins relatifs** (`src/main.ts`, `./README.md`) résolus par rapport au cwd de pi ; les liens Markdown locaux (`[doc](/abs/chemin)`, `[doc](file:///abs/chemin)`) et URLs `file://` deviennent cliquables.
+- **Popup d'image** : molette ou `+`/`-` zoome autour du curseur, glisser déplace, `0`/`f` ajuste, `1` = 100 % ; animations GIF/WebP ; `←`/`→` change d'image dans le dossier, `BackSpace`/`u` ouvre l'image récente précédente ; `Ctrl+C`/clic droit copie l'image, `Ctrl+Shift+C`/`p` le chemin, `e`/`Ctrl+O` ouvre en externe, `r`/`Ctrl+E` révèle dans le gestionnaire.
+- **Détection intelligente** : fichiers sans extension via shebang/texte, extensions inconnues via octets magiques (PDF/PNG/ZIP/…) ; `.ts` distingue TypeScript d'une vidéo MPEG-TS.
+- **Nouvelles commandes** : `/reveal <chemin>`, `/open-with <app> <chemin>`, `/copypath <chemin>`, `/copyfile <chemin>`, `/copypaths <chemin>…` ; `/open` avec autocomplétion des chemins.
+- **Configuration** : `~/.pi/agent/pi-clickable-links.json` (`openers`, `categories`, `unknown`) ; Windows : `install.ps1` ; CI dans `.github/workflows/ci.yml`.
+
 ## Installation
 
 ```bash
@@ -61,7 +70,7 @@ Presse-papiers : `xclip`/`wl-copy` (Linux), `pbcopy`/`osascript` (macOS), PowerS
 ## Tests
 
 ```bash
-npm test   # 143 assertions : linkify, setup, images, openers, platforms
+npm test   # 193 assertions : linkify, setup, images, openers, platforms
 ```
 
 ## Licence

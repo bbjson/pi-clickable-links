@@ -20,6 +20,11 @@ const fileWithSpace = join(dir, "my file.md");
 writeFileSync(fileWithSpace, "x");
 const cjkDir = join(dir, "视频");
 mkdirSync(cjkDir);
+const parenFile = join(dir, "foo (1).txt");
+writeFileSync(parenFile, "x");
+mkdirSync(join(dir, "sub"));
+const subFile = join(dir, "sub", "app.txt");
+writeFileSync(subFile, "x");
 
 // 1. existing absolute path becomes a pi-open link
 eq("absolute path", linkify(`see ${dir} here`), `see [${dir}](${target(dir)}) here`);
@@ -35,15 +40,19 @@ eq("fenced code", linkify(fence), fence);
 const inline = "`cat " + dir + "`";
 eq("inline code", linkify(inline), inline);
 
-// 5. existing markdown link untouched
+// 5. existing local markdown link is rewritten to pi-open (label preserved)
 const existing = `[dir](${dir})`;
-eq("existing link", linkify(existing), existing);
+eq("existing local link", linkify(existing), `[dir](${target(dir)})`);
+eq("external markdown link untouched", linkify("[pi](https://pi.dev/docs)"), "[pi](https://pi.dev/docs)");
+eq("markdown file url link", linkify(`[f](file://${fileWithSpace})`), `[f](${target(fileWithSpace)})`);
 
 // 6. URLs are not rewritten (pi autolinks them)
 eq("url untouched", linkify("https://pi.dev/docs"), "https://pi.dev/docs");
 
-// 7. `:42` line suffix stays in the label, not in the target
-eq("line suffix", linkify(`${dir}:42`), `[${dir}:42](${target(dir)})`);
+// 7. `:42[:col]` and `#L42[C3]` stay in the label and add line/col to the target
+eq("line suffix", linkify(`${dir}:42`), `[${dir}:42](${target(dir)}&line=42)`);
+eq("line+col suffix", linkify(`${dir}:42:7`), `[${dir}:42:7](${target(dir)}&line=42&col=7)`);
+eq("github line suffix", linkify(`${dir}#L42C7`), `[${dir}#L42C7](${target(dir)}&line=42&col=7)`);
 
 // 8. paths with spaces are encoded in the target
 eq("space in path", linkify(fileWithSpace), `[${fileWithSpace}](${target(fileWithSpace)})`);
@@ -60,6 +69,21 @@ eq("encoded slashes", encodeTarget("/a b/c(1).mp4"), "/a%20b/c%281%29.mp4");
 
 // 12. trailing sentence punctuation is not part of the path
 eq("trailing dot", linkify(`look at ${dir}.`), `look at [${dir}](${target(dir)}).`);
+
+// 13. relative paths resolve against the supplied cwd
+eq("relative path", linkify("see sub/app.txt here", dir), `see [sub/app.txt](${target(subFile)}) here`);
+eq("./ relative path", linkify("see ./sub/app.txt", dir), `see [./sub/app.txt](${target(subFile)})`);
+
+// 14. paths containing parentheses + space
+eq("paren path", linkify(`see ${parenFile} here`), `see [${parenFile}](${target(parenFile)}) here`);
+
+// 15. file:// URL in plain text becomes a local link
+eq("file url", linkify(`open file://${subFile}.`), `open [${subFile}](${target(subFile)}).`);
+
+// 16. markdown image pointing to a local image becomes a clickable link
+const png = join(dir, "shot.png");
+writeFileSync(png, "x");
+eq("local markdown image", linkify(`![shot](${png})`), `[shot](${target(png)})`);
 
 assert.ok(existsSync(dir));
 

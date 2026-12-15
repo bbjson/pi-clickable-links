@@ -11,6 +11,15 @@
 
 트랜스크립트에 이미지를 인라인으로 그리지 않아 레이아웃이 유지됩니다. 외부 전송은 없고 모델 컨텍스트도 바뀌지 않습니다.
 
+## v1.7.0 신기능
+
+- **줄/열 점프**: `path/file.ts:42`, `:42:7`, `#L42C7`을 클릭하면 VS Code가 해당 위치로 바로 엽니다 (`code --goto`).
+- **상대 경로** (`src/main.ts`, `./README.md`)는 pi의 cwd 기준으로 해석됩니다. 기존 로컬 Markdown 링크(`[doc](/abs/path)`, `[doc](file:///abs/path)`)와 `file://` URL도 클릭 가능하게 변환됩니다.
+- **이미지 팝업**: 휠 또는 `+`/`-`로 커서 중심 확대/축소, 드래그로 이동, `0`/`f` 맞춤, `1`은 100%; GIF/WebP 애니메이션 재생; `←`/`→` 같은 폴더 이미지 이동; `BackSpace`/`u` 최근 이미지; `Ctrl+C`/우클릭 이미지 복사; `Ctrl+Shift+C`/`p` 경로 복사; `e`/`Ctrl+O` 외부 앱; `r`/`Ctrl+E` 파일 관리자에서 보기.
+- **스마트 감지**: 확장자 없는 파일은 shebang/텍스트로, 알 수 없는 확장자는 매직 바이트로 판별(PDF/PNG/ZIP 등); `.ts`는 TypeScript와 MPEG-TS 영상을 구분.
+- **명령 추가**: `/reveal <경로>`, `/open-with <앱> <경로>`, `/copypath <경로>`, `/copyfile <경로>`, `/copypaths <경로>…`; `/open` 경로 자동완성 지원.
+- **설정**: `~/.pi/agent/pi-clickable-links.json` (`openers`/`categories`/`unknown`); Windows용 `install.ps1`; CI `.github/workflows/ci.yml`.
+
 ## 설치
 
 ```bash
@@ -61,7 +70,7 @@ pi install git:github.com/bbjson/pi-clickable-links
 ## 테스트
 
 ```bash
-npm test   # 143개 단언: linkify, setup, images, openers, platforms
+npm test   # 193개 단언: linkify, setup, images, openers, platforms
 ```
 
 ## 라이선스

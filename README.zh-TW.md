@@ -11,6 +11,15 @@
 
 終端不再內嵌畫圖；不會上傳任何內容，也不影響模型上下文。
 
+## v1.7.0 新功能
+
+- **跳到行/列**：`path/file.ts:42`、`:42:7`、`#L42C7` 會用 VS Code 直接打開該位置（`code --goto`）。
+- **相對路徑**（`src/main.ts`、`./README.md`）按 pi 的 cwd 解析；已有的本地 Markdown 連結（`[doc](/abs/path)`、`[doc](file:///abs/path)`）和 `file://` URL 也會變成可點連結。
+- **圖片彈窗**：滾輪或 `+`/`-` 以游標為中心縮放、拖曳平移、`0`/`f` 適應視窗、`1` 原始 100%、GIF/WebP 動畫播放、`←`/`→` 切換同目錄圖片、`BackSpace`/`u` 開上一張最近瀏覽、`Ctrl+C`/右鍵複製圖片、`Ctrl+Shift+C`/`p` 複製路徑、`e`/`Ctrl+O` 外部程式開啟、`r`/`Ctrl+E` 在檔案管理員定位。
+- **智慧辨識**：無副檔名檔案按 shebang/文字判斷，未知副檔名按魔數判斷（PDF/PNG/ZIP 等）；`.ts` 會區分 TypeScript 與 MPEG-TS 影片。
+- **新增指令**：`/reveal <路徑>`、`/open-with <程式> <路徑>`、`/copypath <路徑>`、`/copyfile <路徑>`、`/copypaths <路徑>…`；`/open` 支援路徑補全。
+- **設定檔**：`~/.pi/agent/pi-clickable-links.json`（`openers`、`categories`、`unknown`）；Windows 可用 `install.ps1`；CI 在 `.github/workflows/ci.yml`。
+
 ## 安裝
 
 ```bash
@@ -61,7 +70,7 @@ pi install git:github.com/bbjson/pi-clickable-links
 ## 測試
 
 ```bash
-npm test   # 143 條斷言：linkify、setup、images、openers、platforms
+npm test   # 193 條斷言：linkify、setup、images、openers、platforms
 ```
 
 ## 授權

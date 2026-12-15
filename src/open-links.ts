@@ -19,17 +19,17 @@
  * links are left alone.
  */
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, isAbsolute, join } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const MAX_LINKS_PER_MESSAGE = 80;
 const SCHEME = "pi-open://open?p=";
 
-/** Candidate path: Unix absolute/~/ or Windows drive/UNC path, stops at wrappers. */
-const PATH_RE = /(?:~[\\/]|[A-Za-z]:[\\/](?![\\/])|\\\\[^\\/\s"'`<>|*?\[\]{}()，。；：！？、]+\\|\/)[^\s"'`<>|*?\[\]{}()，。；：！？、]+/g;
+/** Candidate path: Unix absolute/~/relative, Windows drive/UNC/relative. */
+const PATH_RE = /(?:~[\\/]|[A-Za-z]:[\\/](?![\\/])|\\\\[^\\/\s"'`<>|*?\[\]{}()，。；：！？、]+\\|\/|(?:\.{1,2}[\\/]|[A-Za-z0-9_.@~-]+[\\/]))[^\s"'`<>|\[\]{}()，。；：！？、]+/g;
 
 /** Characters that would otherwise break a Markdown link label. */
 function escapeLabel(text: string): string {
@@ -55,12 +55,24 @@ function isAbsPath(path: string): boolean {
   return isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
+/** Resolve a path candidate: absolute/~/Windows drive stay, relative joins cwd. */
+function resolveCandidate(path: string, cwd: string): string | null {
+  const expanded = expand(path);
+  if (isAbsPath(expanded)) return expanded;
+  if (!/[\\/]/.test(path)) return null;
+  try {
+    return resolvePath(cwd, expanded);
+  } catch {
+    return null;
+  }
+}
+
 /** Raw path candidates found by the scanner (exported for tests). */
 export function pathCandidates(text: string): string[] {
   return Array.from(text.matchAll(new RegExp(PATH_RE.source, "g")), (match) => match[0]);
 }
 
-/** Strip sentence punctuation and split a trailing `:line[:col]` suffix. */
+/** Strip sentence punctuation and split a trailing `:line[:col]` or `#L42[C3]` suffix. */
 function splitTrailing(raw: string): { path: string; suffix: string } {
   let path = raw.replace(/[.,;:!?，。；：！？、]+$/, "");
   let suffix = "";
@@ -68,25 +80,41 @@ function splitTrailing(raw: string): { path: string; suffix: string } {
   if (match) {
     path = match[1];
     suffix = match[2];
+  } else {
+    const hash = /^(.*?)(#L\d+(?:C\d+)?)$/.exec(path);
+    if (hash) {
+      path = hash[1];
+      suffix = hash[2];
+    }
   }
   return { path, suffix };
 }
 
+/** URI query fragment for `:42[:col]` / `#L42[C3]` locations. */
+function locationQuery(suffix: string): string {
+  let match = /^:(\d+)(?::(\d+))?$/.exec(suffix);
+  if (match) return `&line=${match[1]}${match[2] ? `&col=${match[2]}` : ""}`;
+  match = /^#L(\d+)(?:C(\d+))?$/.exec(suffix);
+  if (match) return `&line=${match[1]}${match[2] ? `&col=${match[2]}` : ""}`;
+  return "";
+}
+
 /** Analyse a candidate: build the link and report how many source chars it used. */
-function analyze(raw: string): { markdown: string; used: number } | null {
+function analyze(raw: string, cwd: string): { markdown: string; used: number; absolute: string } | null {
   const { path, suffix } = splitTrailing(raw);
   if (!path || path.length < 3) return null;
-  const absolute = expand(path);
-  if (!isAbsPath(absolute) || !existsSync(absolute)) return null;
+  const absolute = resolveCandidate(path, cwd);
+  if (!absolute || !existsSync(absolute)) return null;
   return {
-    markdown: `[${escapeLabel(path + suffix)}](${SCHEME}${encodeTarget(absolute)})`,
+    markdown: `[${escapeLabel(path + suffix)}](${SCHEME}${encodeTarget(absolute)}${locationQuery(suffix)})`,
     used: path.length + suffix.length,
+    absolute,
   };
 }
 
-const TRAILING_WORDS = /^(?:\s+[^\s"'`<>|*?\[\]{}()]+)+/;
+const TRAILING_WORDS = /^(?:\s+[^\s"'`<>|?*\[\]{}]+)+/;
 
-function replacePaths(text: string, budget: { left: number }): string {
+function replacePaths(text: string, budget: { left: number }, cwd: string): string {
   const scanner = new RegExp(PATH_RE.source, "g");
   let out = "";
   let cursor = 0;
@@ -95,7 +123,7 @@ function replacePaths(text: string, budget: { left: number }): string {
   while ((match = scanner.exec(text)) !== null) {
     if (budget.left <= 0) break;
     const start = match.index;
-    let result = analyze(match[0]);
+    let result = analyze(match[0], cwd);
 
     // Paths may contain spaces ("Application Support"). Grow the candidate word
     // by word and keep the first extension that exists on disk.
@@ -105,7 +133,7 @@ function replacePaths(text: string, budget: { left: number }): string {
       for (const word of tail.match(/\s+\S+/g) ?? []) {
         grown += word;
         if (grown.length - match[0].length > 200) break;
-        const extended = analyze(grown.trimEnd());
+        const extended = analyze(grown.trimEnd(), cwd);
         if (extended) {
           result = extended;
           break;
@@ -124,15 +152,91 @@ function replacePaths(text: string, budget: { left: number }): string {
   return out + text.slice(cursor);
 }
 
+/** Decode a local href/path (`file://` URL or percent-encoded path). */
+function decodeLocalHref(href: string): string | null {
+  let raw = href.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) {
+    if (!/^file:/i.test(raw)) return null;
+    try {
+      const url = new URL(raw);
+      let p = decodeURIComponent(url.pathname);
+      if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+      if (url.hostname) p = process.platform === "win32" ? `\\\\${url.hostname}${p.replace(/\//g, "\\")}` : `//${url.hostname}${p}`;
+      return p;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function localTargetFromHref(href: string, cwd: string): { absolute: string; suffix: string; shown: string } | null {
+  const decoded = decodeLocalHref(href);
+  if (!decoded) return null;
+  const { path, suffix } = splitTrailing(decoded);
+  const absolute = resolveCandidate(path, cwd);
+  if (!absolute || !existsSync(absolute)) return null;
+  return { absolute, suffix, shown: path };
+}
+
+/** Rewrite an existing Markdown link to a local file/folder so it uses pi-open. */
+function linkifyLocalMarkdownLink(
+  token: string,
+  budget: { left: number },
+  cwd: string,
+): string {
+  const match = /^!?\[([^\]]*)\]\(([\s\S]*)\)$/.exec(token);
+  if (!match || budget.left <= 0) return token;
+  const label = match[1];
+  let inside = match[2].trim();
+  let href = inside;
+  if (inside.startsWith("<")) {
+    const close = inside.indexOf(">");
+    if (close < 0) return token;
+    href = inside.slice(1, close);
+  } else {
+    const titleMatch = /^([^\s]+)(?:\s+["'][\s\S]*["'])?$/.exec(inside);
+    href = titleMatch ? titleMatch[1] : inside;
+  }
+  const resolved = localTargetFromHref(href, cwd);
+  if (!resolved) return token;
+  budget.left -= 1;
+  const display = label && label.trim() ? label : escapeLabel(resolved.shown + resolved.suffix);
+  return `[${display}](${SCHEME}${encodeTarget(resolved.absolute)}${locationQuery(resolved.suffix)})`;
+}
+
+const FILE_URL_RE = /file:\/\/[^\s"'`<>]+/g;
+
+function replaceFileUrls(text: string, budget: { left: number }, cwd: string): string {
+  return text
+    .split(/(file:\/\/[^\s"'`<>]+)/g)
+    .map((chunk, index) => {
+      if (index % 2 === 0) return replacePaths(chunk, budget, cwd);
+      if (budget.left <= 0) return chunk;
+      const trailing = chunk.match(/[.,;:!?]+$/)?.[0] ?? "";
+      const raw = trailing ? chunk.slice(0, -trailing.length) : chunk;
+      const resolved = localTargetFromHref(raw, cwd);
+      if (!resolved) return chunk;
+      budget.left -= 1;
+      return `[${escapeLabel(resolved.shown + resolved.suffix)}](${SCHEME}${encodeTarget(resolved.absolute)}${locationQuery(resolved.suffix)})${trailing}`;
+    })
+    .join("");
+}
+
 /** An inline code span that is exactly one existing image path becomes a link. */
-function linkImageCodeSpan(token: string): string | null {
+function linkImageCodeSpan(token: string, cwd: string): string | null {
   if (!token.startsWith("`") || token.startsWith("```") || token.length < 3) return null;
   const inner = token.slice(1, -1).trim();
   if (!inner || /[\r\n]/.test(inner)) return null;
   const { path, suffix } = splitTrailing(inner);
   if (!path || suffix) return null;
-  const absolute = expand(path);
-  if (!isAbsPath(absolute) || !imageMime(absolute)) return null;
+  const absolute = resolveCandidate(path, cwd);
+  if (!absolute || !imageMime(absolute)) return null;
   try {
     if (!statSync(absolute).isFile()) return null;
   } catch {
@@ -141,29 +245,31 @@ function linkImageCodeSpan(token: string): string | null {
   return `[${escapeLabel(path)}](${SCHEME}${encodeTarget(absolute)})`;
 }
 
-/** Protect inline code and existing Markdown links, linkify the rest. */
-function linkifyInline(text: string, budget: { left: number }): string {
+/** Protect inline code and rewrite local Markdown links; linkify the rest. */
+function linkifyInline(text: string, budget: { left: number }, cwd: string): string {
   const tokens = text.split(/(`[^`\n]*`|!?\[[^\]]*\]\([^)]*\))/g);
   return tokens
     .map((token, i) => {
-      if (i % 2 === 0) return replacePaths(token, budget);
-      if (token.startsWith("`") && budget.left > 0) {
-        const linked = linkImageCodeSpan(token);
+      if (i % 2 === 0) return replaceFileUrls(token, budget, cwd);
+      if (budget.left <= 0) return token;
+      if (token.startsWith("`")) {
+        const linked = linkImageCodeSpan(token, cwd);
         if (linked) {
           budget.left -= 1;
           return linked;
         }
+        return token;
       }
-      return token;
+      return linkifyLocalMarkdownLink(token, budget, cwd);
     })
     .join("");
 }
 
 /** Protect fenced code blocks, then apply the inline rules. */
-export function linkify(markdown: string): string {
+export function linkify(markdown: string, cwd: string = process.cwd()): string {
   const budget = { left: MAX_LINKS_PER_MESSAGE };
   const parts = markdown.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
-  return parts.map((chunk, i) => (i % 2 === 1 ? chunk : linkifyInline(chunk, budget))).join("");
+  return parts.map((chunk, i) => (i % 2 === 1 ? chunk : linkifyInline(chunk, budget, cwd))).join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -228,7 +334,7 @@ export function imageMime(path: string): string | null {
 type PathHit = { path: string; absolute: string; start: number; end: number };
 
 /** Scan path candidates like replacePaths, but collect every accepted hit. */
-function scanPaths(text: string, accept: (absolute: string, path: string) => boolean): PathHit[] {
+function scanPaths(text: string, accept: (absolute: string, path: string) => boolean, cwd: string): PathHit[] {
   const hits: PathHit[] = [];
   const scanner = new RegExp(PATH_RE.source, "g");
   let match: RegExpExecArray | null;
@@ -238,8 +344,8 @@ function scanPaths(text: string, accept: (absolute: string, path: string) => boo
     let hit: PathHit | null = null;
     const base = splitTrailing(match[0]);
     if (base.path) {
-      const absolute = expand(base.path);
-      if (isAbsPath(absolute) && accept(absolute, base.path)) {
+      const absolute = resolveCandidate(base.path, cwd);
+      if (absolute && accept(absolute, base.path)) {
         hit = { path: base.path, absolute, start, end: start + base.path.length };
       }
     }
@@ -253,8 +359,8 @@ function scanPaths(text: string, accept: (absolute: string, path: string) => boo
         const candidate = grown.trimEnd();
         const parts = splitTrailing(candidate);
         if (!parts.path) continue;
-        const absolute = expand(parts.path);
-        if (!isAbsPath(absolute) || !accept(absolute, parts.path)) continue;
+        const absolute = resolveCandidate(parts.path, cwd);
+        if (!absolute || !accept(absolute, parts.path)) continue;
         hit = { path: parts.path, absolute, start, end: start + candidate.length };
         break;
       }
@@ -269,17 +375,21 @@ function scanPaths(text: string, accept: (absolute: string, path: string) => boo
 }
 
 /** Existing image files referenced by absolute or ~/ paths in text. */
-export function findImagePaths(text: string): string[] {
+export function findImagePaths(text: string, cwd: string = process.cwd()): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const hit of scanPaths(text, (absolute) => {
-    if (!imageMime(absolute)) return false;
-    try {
-      return statSync(absolute).isFile();
-    } catch {
-      return false;
-    }
-  })) {
+  for (const hit of scanPaths(
+    text,
+    (absolute) => {
+      if (!imageMime(absolute)) return false;
+      try {
+        return statSync(absolute).isFile();
+      } catch {
+        return false;
+      }
+    },
+    cwd,
+  )) {
     if (seen.has(hit.absolute)) continue;
     seen.add(hit.absolute);
     out.push(hit.absolute);
@@ -288,9 +398,9 @@ export function findImagePaths(text: string): string[] {
 }
 
 /** Image paths in message text. Fenced code blocks are ignored; inline code is kept. */
-export function findImagesInText(text: string): string[] {
+export function findImagesInText(text: string, cwd: string = process.cwd()): string[] {
   const withoutFences = text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
-  return findImagePaths(withoutFences);
+  return findImagePaths(withoutFences, cwd);
 }
 
 function textFromContent(content: unknown): string {
@@ -303,7 +413,11 @@ function textFromContent(content: unknown): string {
 }
 
 /** Collect image paths from an assistant message and its tool results. */
-export function collectTurnImages(message: unknown, toolResults: unknown): string[] {
+export function collectTurnImages(
+  message: unknown,
+  toolResults: unknown,
+  cwd: string = process.cwd(),
+): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   const add = (paths: string[]) => {
@@ -316,7 +430,7 @@ export function collectTurnImages(message: unknown, toolResults: unknown): strin
   };
 
   const msg = message as { role?: string; content?: unknown } | undefined;
-  if (msg?.role === "assistant") add(findImagesInText(textFromContent(msg.content)));
+  if (msg?.role === "assistant") add(findImagesInText(textFromContent(msg.content), cwd));
 
   if (Array.isArray(toolResults)) {
     for (const raw of toolResults) {
@@ -325,7 +439,7 @@ export function collectTurnImages(message: unknown, toolResults: unknown): strin
       if (result?.isError) continue;
       if (Array.isArray(result?.content) && result.content.some((part: any) => part?.type === "image")) continue;
       if (result?.toolName && TOOLS_WITH_OWN_IMAGE_RENDERING.has(result.toolName)) continue;
-      add(findImagesInText(textFromContent(result?.content)));
+      add(findImagesInText(textFromContent(result?.content), cwd));
     }
   }
 
@@ -334,6 +448,90 @@ export function collectTurnImages(message: unknown, toolResults: unknown): strin
 
 function copyUri(abs: string): string {
   return `pi-open://copy?p=${encodeTarget(abs)}`;
+}
+
+function copyPathUri(abs: string): string {
+  return `pi-open://copypath?p=${encodeTarget(abs)}`;
+}
+
+function revealUri(abs: string): string {
+  return `pi-open://reveal?p=${encodeTarget(abs)}`;
+}
+
+function openWithUri(abs: string, app: string): string {
+  return `pi-open://openwith?p=${encodeTarget(abs)}&app=${encodeTarget(app)}`;
+}
+
+function copyFileUri(abs: string): string {
+  return `pi-open://copyfile?p=${encodeTarget(abs)}`;
+}
+
+function copyListUri(paths: string[]): string {
+  return "pi-open://copylist?" + paths.map((p) => `p=${encodeTarget(p)}`).join("&");
+}
+
+/** Split a command argument string honoring single/double quotes. */
+export function splitCommandArgs(input: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else if (ch === "\\" && quote === '"' && i + 1 < input.length) {
+        i += 1;
+        current += input[i];
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        out.push(current);
+        current = "";
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/** Resolve a user-typed path for a slash command (relative to pi cwd). */
+function resolveForCommand(raw: string, cwd: string): string {
+  const text = raw.trim().replace(/^["']|["']$/g, "");
+  const expanded = expand(text);
+  if (isAbsPath(expanded)) return expanded;
+  return resolvePath(cwd, expanded);
+}
+
+/** Filesystem argument completion for /open and friends. */
+export function completePath(prefix: string, cwd: string = process.cwd()): Array<{ value: string; label: string }> | null {
+  try {
+    const raw = prefix || "";
+    const slash = Math.max(raw.lastIndexOf("/"), raw.lastIndexOf("\\"));
+    const dirPart = slash >= 0 ? raw.slice(0, slash + 1) : "";
+    const namePrefix = slash >= 0 ? raw.slice(slash + 1) : raw;
+    const expandedDir = dirPart ? expand(dirPart) : "";
+    const dir = dirPart ? (isAbsPath(expandedDir) ? expandedDir : resolvePath(cwd, expandedDir)) : cwd;
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const items: Array<{ value: string; label: string }> = [];
+    for (const entry of entries) {
+      if (!entry.name.startsWith(namePrefix)) continue;
+      const isDir = entry.isDirectory();
+      const suffix = isDir ? "/" : "";
+      const value = `${dirPart}${entry.name}${suffix}`;
+      items.push({ value, label: value });
+      if (items.length >= 60) break;
+    }
+    return items.length ? items : null;
+  } catch {
+    return null;
+  }
 }
 
 type ExecLike = {
@@ -476,7 +674,16 @@ export async function ensureHandler(
     return { installed: false, reason: "copy-failed", stderr: String(error), python };
   }
 
-  const registered = await pi.exec(python, [handler, "--install-protocol"], { timeout: 30_000 });
+  let appVersion = "1.0.0";
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    if (typeof pkg?.version === "string" && pkg.version) appVersion = pkg.version;
+  } catch {
+    // Keep the fallback version.
+  }
+  const registered = await pi.exec(python, [handler, "--install-protocol", `--app-version=${appVersion}`], {
+    timeout: 30_000,
+  });
   if (registered.code !== 0) {
     return { installed: false, reason: "register-failed", stderr: registered.stderr, python };
   }
@@ -500,8 +707,22 @@ export default function (pi: ExtensionAPI) {
   function installHint(): string {
     const platform = currentPlatform();
     if (platform === "linux") return "Run install.sh from pi-clickable-links";
-    if (platform === "win") return "Python 3 is required; restart pi after installing it";
     return "Python 3 is required; restart pi after installing it";
+  }
+
+  async function runHandler(actionArgs: string[], ctx: { ui: any }, success: string): Promise<boolean> {
+    const call = handlerCall(actionArgs);
+    if (!existsSync(call.script)) {
+      ctx.ui.notify(`Missing ${call.script} — ${installHint()}`, "error");
+      return false;
+    }
+    const result = await pi.exec(call.command, call.args, { timeout: 10_000 });
+    if (result.code === 0) {
+      if (success) ctx.ui.notify(success, "info");
+      return true;
+    }
+    ctx.ui.notify(`Failed: ${result.stderr || result.stdout || `exit ${result.code}`}`, "error");
+    return false;
   }
 
   // Self-healing setup: the URI handler and the hyperlink setting are required
@@ -545,8 +766,8 @@ export default function (pi: ExtensionAPI) {
 
   // The transcript only shows the path text; clicking it opens the popup.
   // This observer just remembers the latest image for `/copyimg`.
-  pi.on("turn_end", (event) => {
-    const found = collectTurnImages(event.message, event.toolResults);
+  pi.on("turn_end", (event, ctx) => {
+    const found = collectTurnImages(event.message, event.toolResults, ctx.cwd);
     if (found.length) lastImagePath = found[found.length - 1];
   });
 
@@ -554,37 +775,104 @@ export default function (pi: ExtensionAPI) {
     // Streaming updates are re-rendered constantly; thinking blocks are not worth clicking.
     if (ctx.isStreaming) return markdown;
     if (ctx.messageType === "assistant-thinking") return markdown;
-    return linkify(markdown);
+    return linkify(markdown, process.cwd());
   });
 
-  // Keyboard fallback: works even when the terminal does not support OSC 8.
   pi.registerCommand("open", {
-    description: "Reveal a path in the file manager, open an image popup, or open a URL",
+    description: "Open a path (by file type), reveal in file manager (/reveal), or open a URL",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
     handler: async (args, ctx) => {
-      const target = (args || "").trim().replace(/^["']|["']$/g, "");
-      if (!target) {
+      const raw = (args || "").trim();
+      const token = raw.replace(/^["']|["']$/g, "");
+      if (!token) {
         ctx.ui.notify("Usage: /open <path or URL>", "warning");
         return;
       }
-      const call = handlerCall([target]);
-      if (!existsSync(call.script)) {
-        ctx.ui.notify(`Missing ${call.script} — ${installHint()}`, "error");
+      const isUrlLike = /^[A-Za-z][A-Za-z0-9+.-]*:/.test(token) && !/^[A-Za-z]:[\\/]/.test(token);
+      const target = isUrlLike ? token : resolveForCommand(token, ctx.cwd);
+      await runHandler([target], ctx, `Opened: ${target}`);
+    },
+  });
+
+  pi.registerCommand("reveal", {
+    description: "Reveal a file or folder in the file manager",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
+    handler: async (args, ctx) => {
+      const raw = (args || "").trim().replace(/^["']|["']$/g, "");
+      if (!raw) {
+        ctx.ui.notify("Usage: /reveal <path>", "warning");
         return;
       }
-      const result = await pi.exec(call.command, call.args, { timeout: 10_000 });
-      if (result.code === 0) ctx.ui.notify(`Opened: ${target}`, "info");
-      else ctx.ui.notify(`Failed: ${result.stderr || result.stdout || `exit ${result.code}`}`, "error");
+      const target = resolveForCommand(raw, ctx.cwd);
+      await runHandler([revealUri(target)], ctx, `Revealed: ${target}`);
+    },
+  });
+
+  pi.registerCommand("open-with", {
+    description: "Open a path with a specific application: /open-with <app> <path>",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
+    handler: async (args, ctx) => {
+      const parts = splitCommandArgs(args || "");
+      if (parts.length < 2) {
+        ctx.ui.notify("Usage: /open-with <app> <path>", "warning");
+        return;
+      }
+      const app = parts[0];
+      const rawPath = parts.slice(1).join(" ");
+      const target = resolveForCommand(rawPath, ctx.cwd);
+      await runHandler([openWithUri(target, app)], ctx, `Opened with ${app}: ${target}`);
+    },
+  });
+
+  pi.registerCommand("copypath", {
+    description: "Copy an absolute path to the clipboard",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
+    handler: async (args, ctx) => {
+      const raw = (args || "").trim().replace(/^["']|["']$/g, "");
+      if (!raw) {
+        ctx.ui.notify("Usage: /copypath <path>", "warning");
+        return;
+      }
+      const target = resolveForCommand(raw, ctx.cwd);
+      await runHandler([copyPathUri(target)], ctx, `已复制路径：${target}`);
+    },
+  });
+
+  pi.registerCommand("copyfile", {
+    description: "Copy the text content of a file to the clipboard",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
+    handler: async (args, ctx) => {
+      const raw = (args || "").trim().replace(/^["']|["']$/g, "");
+      if (!raw) {
+        ctx.ui.notify("Usage: /copyfile <path>", "warning");
+        return;
+      }
+      const target = resolveForCommand(raw, ctx.cwd);
+      await runHandler([copyFileUri(target)], ctx, `已复制文件内容：${target}`);
+    },
+  });
+
+  pi.registerCommand("copypaths", {
+    description: "Copy multiple absolute paths (one per line) to the clipboard",
+    handler: async (args, ctx) => {
+      const parts = splitCommandArgs(args || "");
+      if (!parts.length) {
+        ctx.ui.notify("Usage: /copypaths <path> [path...]", "warning");
+        return;
+      }
+      const targets = parts.map((part) => resolveForCommand(part, ctx.cwd));
+      await runHandler([copyListUri(targets)], ctx, `已复制 ${targets.length} 个路径到剪贴板`);
     },
   });
 
   pi.registerCommand("copyimg", {
     description: "Copy an image to the clipboard (default: the last image path seen)",
+    getArgumentCompletions: (prefix: string) => completePath(prefix),
     handler: async (args, ctx) => {
       const raw = (args || "").trim().replace(/^["']|["']$/g, "");
       let target = raw;
       if (target) {
-        if (target.startsWith("~/") || target.startsWith("~\\")) target = join(homedir(), target.slice(2));
-        else if (!isAbsPath(target)) target = join(ctx.cwd, target);
+        target = resolveForCommand(target, ctx.cwd);
       } else {
         target = lastImagePath || "";
       }
@@ -596,14 +884,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify(`Not a supported image: ${target}`, "warning");
         return;
       }
-      const call = handlerCall([copyUri(target)]);
-      if (!existsSync(call.script)) {
-        ctx.ui.notify(`Missing ${call.script} — ${installHint()}`, "error");
-        return;
-      }
-      const result = await pi.exec(call.command, call.args, { timeout: 10_000 });
-      if (result.code === 0) ctx.ui.notify(`已复制图片到剪贴板：${target}`, "info");
-      else ctx.ui.notify(`复制失败：${result.stderr || result.stdout || `exit ${result.code}`}`, "error");
+      await runHandler([copyUri(target)], ctx, `已复制图片到剪贴板：${target}`);
     },
   });
 }

@@ -1,8 +1,10 @@
 // Tests for per-extension dispatch in bin/pi-open (dry-run with fake binaries).
 // Run with: node test/openers.mjs
 import assert from "node:assert/strict";
+
+const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : existsSync("/usr/bin/python3") ? "/usr/bin/python3" : "python3");
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -37,6 +39,8 @@ const commands = [
 	"ebook-viewer",
 	"sqlitebrowser",
 	"librecad",
+	"myapp",
+	"myarchive",
 ];
 for (const name of commands) {
 	const file = join(fakeBin, name);
@@ -51,10 +55,14 @@ const env = {
 	PATH: `${fakeBin}:/usr/bin:/bin`,
 };
 
-function dryRun(target) {
-	const res = spawnSync("/usr/bin/python3", ["bin/pi-open", target], { env, encoding: "utf8" });
+function dryRunWith(target, customEnv) {
+	const res = spawnSync(PYTHON, ["bin/pi-open", target], { env: customEnv, encoding: "utf8" });
 	assert.equal(res.status, 0, `pi-open failed for ${target}: ${res.stderr}`);
 	return res.stderr;
+}
+
+function dryRun(target) {
+	return dryRunWith(target, env);
 }
 
 function makeFile(name) {
@@ -101,6 +109,89 @@ check("Makefile -> code", dryRun(makeFile("Makefile")), `[dry] ${join(fakeBin, "
 check(".env -> code", dryRun(makeFile(".env")), `[dry] ${join(fakeBin, "code")}`);
 check("README (no ext) -> gedit", dryRun(makeFile("README")), `[dry] ${join(fakeBin, "gedit")}`);
 
+
+// Line/column jump
+const tsFile = join(dir, "line.ts");
+writeFileSync(tsFile, "const x = 1;\n");
+check("direct :line:col -> code --goto", dryRun(`${tsFile}:42:7`), `[dry] ${join(fakeBin, "code")} --goto ${tsFile}:42:7`);
+check(
+	"URI line/col -> code --goto",
+	dryRun(`pi-open://open?p=${encodeURIComponent(tsFile)}&line=10&col=2`),
+	`[dry] ${join(fakeBin, "code")} --goto ${tsFile}:10:2`,
+);
+
+// Custom config (openers/categories/unknown)
+const configHome = mkdtempSync(join(tmpdir(), "pcl-config-home-"));
+mkdirSync(join(configHome, ".pi", "agent"), { recursive: true });
+writeFileSync(
+	join(configHome, ".pi", "agent", "pi-clickable-links.json"),
+	JSON.stringify({
+		openers: { ".weird": "myapp --flag {path} {line}", ".png": "eog", ".bad": "missing-app-xyz" },
+		categories: { archive: "myarchive" },
+		unknown: "reveal",
+	}),
+);
+const configEnv = { ...env, HOME: configHome };
+const weirdFile = join(dir, "sample.weird");
+writeFileSync(weirdFile, "x");
+check("config openers ext", dryRunWith(weirdFile, configEnv), `[dry] ${join(fakeBin, "myapp")} --flag ${weirdFile} 1`);
+const cfgPng = join(dir, "cfg.png");
+writeFileSync(cfgPng, "x");
+check("config openers image -> eog", dryRunWith(cfgPng, configEnv), `[dry] ${join(fakeBin, "eog")} ${cfgPng}`);
+const cfgZip = join(dir, "cfg.zip");
+writeFileSync(cfgZip, "x");
+check("config category archive", dryRunWith(cfgZip, configEnv), `[dry] ${join(fakeBin, "myarchive")} ${cfgZip}`);
+const cfgBad = join(dir, "cfg.bad");
+writeFileSync(cfgBad, "x");
+check("config missing app falls back", dryRunWith(cfgBad, configEnv), `[dry] ${join(fakeBin, "xdg-open")} ${cfgBad}`);
+const cfgUnknown = join(dir, "cfg.zzz");
+writeFileSync(cfgUnknown, "plain text");
+check("config unknown -> reveal", dryRunWith(cfgUnknown, configEnv), `[dry] ${join(fakeBin, "nautilus")} --select ${cfgUnknown}`);
+
+// Smart detection: .ts disambiguation, shebang, plain extensionless, magic bytes
+const tsVideo = join(dir, "stream.ts");
+const tsBytes = Buffer.alloc(400);
+tsBytes[0] = 0x47;
+tsBytes[188] = 0x47;
+writeFileSync(tsVideo, tsBytes);
+check(".ts mpeg stream -> mpv", dryRun(tsVideo), `[dry] ${join(fakeBin, "mpv")} --force-window=yes`);
+const shebang = join(dir, "runme");
+writeFileSync(shebang, "#!/usr/bin/env python3\nprint(1)\n");
+check("shebang extensionless -> code", dryRun(shebang), `[dry] ${join(fakeBin, "code")} ${shebang}`);
+const plainNoExt = join(dir, "notesfile");
+writeFileSync(plainNoExt, "just some notes\n");
+check("plain extensionless -> gedit", dryRun(plainNoExt), `[dry] ${join(fakeBin, "gedit")} ${plainNoExt}`);
+const magicPdf = join(dir, "mystery.bin");
+writeFileSync(magicPdf, "%PDF-1.4\n...");
+check("magic PDF -> evince", dryRun(magicPdf), `[dry] ${join(fakeBin, "evince")} ${magicPdf}`);
+const magicPng = join(dir, "mystery.dat");
+writeFileSync(magicPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+check("magic PNG -> popup", dryRun(magicPng), "[dry] show image popup");
+const magicElf = join(dir, "mystery;elf");
+writeFileSync(magicElf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]));
+check("magic ELF -> reveal", dryRun(magicElf), `[dry] ${join(fakeBin, "nautilus")} --select ${magicElf}`);
+
+// Extra URI actions: reveal, openwith, copypath, copyfile, copylist
+check(
+	"reveal URI",
+	dryRun(`pi-open://reveal?p=${encodeURIComponent(tsFile)}`),
+	`[dry] ${join(fakeBin, "nautilus")} --select ${tsFile}`,
+);
+check(
+	"openwith URI",
+	dryRun(`pi-open://openwith?p=${encodeURIComponent(tsFile)}&app=${encodeURIComponent("myapp --flag")}`),
+	`[dry] ${join(fakeBin, "myapp")} --flag ${tsFile}`,
+);
+check("copypath URI", dryRun(`pi-open://copypath?p=${encodeURIComponent(tsFile)}`), "[dry] copy text (");
+const txtForCopy = join(dir, "copy-me.txt");
+writeFileSync(txtForCopy, "hello world");
+check("copyfile URI", dryRun(`pi-open://copyfile?p=${encodeURIComponent(txtForCopy)}`), "[dry] copy text (11 chars)");
+check(
+	"copylist URI",
+	dryRun(`pi-open://copylist?p=${encodeURIComponent(tsFile)}&p=${encodeURIComponent(txtForCopy)}`),
+	"[dry] copy text (",
+);
+
 // Fallback: when preferred viewers are missing, xdg-open takes over.
 const minimalBin = join(dir, "min-bin");
 mkdirSync(minimalBin);
@@ -110,7 +201,7 @@ for (const name of ["xdg-open", "nautilus"]) {
 	chmodSync(file, 0o755);
 }
 const fallbackEnv = { ...env, PATH: minimalBin };
-const pdfFallback = spawnSync("/usr/bin/python3", ["bin/pi-open", makeFile("book2.pdf")], {
+const pdfFallback = spawnSync(PYTHON, ["bin/pi-open", makeFile("book2.pdf")], {
 	env: fallbackEnv,
 	encoding: "utf8",
 });
