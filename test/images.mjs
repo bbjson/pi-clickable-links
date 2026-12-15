@@ -3,7 +3,7 @@
 // Run with: node test/images.mjs   (needs Node >= 22 for TypeScript stripping)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension, {
@@ -117,6 +117,12 @@ extension(pi);
 
 eq("no custom entry renderer registered", renderers.size, 0);
 
+const dummyHandler = join(dir, "pi-open");
+writeFileSync(dummyHandler, "#!/bin/sh\nexit 0\n");
+chmodSync(dummyHandler, 0o755);
+const prevBin = process.env.PI_OPEN_BIN;
+process.env.PI_OPEN_BIN = dummyHandler;
+
 const branch = [];
 const ctx = {
 	cwd: dir,
@@ -143,5 +149,8 @@ eq("image open rc", dry.status, 0);
 assert.ok(dry.stderr.includes("[dry] show image popup"), `stderr: ${dry.stderr}`);
 passed++;
 
+
+if (prevBin === undefined) delete process.env.PI_OPEN_BIN;
+else process.env.PI_OPEN_BIN = prevBin;
 
 console.log(`ok - ${passed} assertions passed`);

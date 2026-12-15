@@ -37,7 +37,8 @@ New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 Copy-Item -Force $Source $Handler
 
 Write-Host "==> Registering pi-open:// in HKCU\Software\Classes"
-& $Python @PythonArgs $Handler --install-protocol --app-version=1.7.0
+$Pkg = Get-Content -Raw -Encoding UTF8 (Join-Path $RepoDir "package.json") | ConvertFrom-Json
+& $Python @PythonArgs $Handler --install-protocol "--app-version=$($Pkg.version)"
 if ($LASTEXITCODE -ne 0) { Write-Error "Protocol registration failed"; exit 1 }
 
 if (-not $NoSettings) {

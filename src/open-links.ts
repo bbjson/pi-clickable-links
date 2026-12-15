@@ -156,7 +156,9 @@ function replacePaths(text: string, budget: { left: number }, cwd: string): stri
 function decodeLocalHref(href: string): string | null {
   let raw = href.trim();
   if (!raw || raw.startsWith("#")) return null;
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) {
+  if (/^[A-Za-z]:[\\/]/.test(raw)) {
+    // Windows drive path in a Markdown link is a local path, not a URL scheme.
+  } else if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) {
     if (!/^file:/i.test(raw)) return null;
     try {
       const url = new URL(raw);
