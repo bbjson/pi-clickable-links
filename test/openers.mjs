@@ -32,6 +32,11 @@ const commands = [
 	"eog",
 	"display",
 	"nautilus",
+	"gnome-font-viewer",
+	"blender",
+	"ebook-viewer",
+	"sqlitebrowser",
+	"librecad",
 ];
 for (const name of commands) {
 	const file = join(fakeBin, name);
@@ -72,6 +77,29 @@ check("html -> xdg-open", dryRun(makeFile("page.html")), `[dry] ${join(fakeBin, 
 check("office docx -> xdg-open", dryRun(makeFile("report.docx")), `[dry] ${join(fakeBin, "xdg-open")}`);
 check("unknown -> xdg-open", dryRun(makeFile("data.weird")), `[dry] ${join(fakeBin, "xdg-open")}`);
 check("directory -> nautilus", dryRun(dir), `[dry] ${join(fakeBin, "nautilus")} ${dir}`);
+
+// Expanded formats
+check("avif/heic -> popup", dryRun(makeFile("photo.heic")), "[dry] show image popup");
+check("psd -> popup", dryRun(makeFile("art.psd")), "[dry] show image popup");
+check("raw cr2 -> popup", dryRun(makeFile("shot.cr2")), "[dry] show image popup");
+check("postscript ps -> evince", dryRun(makeFile("paper.ps")), `[dry] ${join(fakeBin, "evince")}`);
+check("djvu -> evince", dryRun(makeFile("book.djvu")), `[dry] ${join(fakeBin, "evince")}`);
+check("epub -> ebook-viewer", dryRun(makeFile("book.epub")), `[dry] ${join(fakeBin, "ebook-viewer")}`);
+check("cbz -> ebook-viewer", dryRun(makeFile("comic.cbz")), `[dry] ${join(fakeBin, "ebook-viewer")}`);
+check("7z/iso -> file-roller", dryRun(makeFile("disk.iso")), `[dry] ${join(fakeBin, "file-roller")}`);
+check("ttf -> font viewer", dryRun(makeFile("font.ttf")), `[dry] ${join(fakeBin, "gnome-font-viewer")}`);
+check("blend -> blender", dryRun(makeFile("scene.blend")), `[dry] ${join(fakeBin, "blender")}`);
+check("stl -> blender", dryRun(makeFile("model.stl")), `[dry] ${join(fakeBin, "blender")}`);
+check("dxf -> librecad", dryRun(makeFile("plan.dxf")), `[dry] ${join(fakeBin, "librecad")}`);
+check("sqlite -> sqlitebrowser", dryRun(makeFile("data.sqlite")), `[dry] ${join(fakeBin, "sqlitebrowser")}`);
+check("zig -> code", dryRun(makeFile("main.zig")), `[dry] ${join(fakeBin, "code")}`);
+check("solidity -> code", dryRun(makeFile("token.sol")), `[dry] ${join(fakeBin, "code")}`);
+check("jsonc -> code", dryRun(makeFile("settings.jsonc")), `[dry] ${join(fakeBin, "code")}`);
+check("ics -> gedit", dryRun(makeFile("cal.ics")), `[dry] ${join(fakeBin, "gedit")}`);
+check("Dockerfile -> code", dryRun(makeFile("Dockerfile")), `[dry] ${join(fakeBin, "code")}`);
+check("Makefile -> code", dryRun(makeFile("Makefile")), `[dry] ${join(fakeBin, "code")}`);
+check(".env -> code", dryRun(makeFile(".env")), `[dry] ${join(fakeBin, "code")}`);
+check("README (no ext) -> gedit", dryRun(makeFile("README")), `[dry] ${join(fakeBin, "gedit")}`);
 
 // Fallback: when preferred viewers are missing, xdg-open takes over.
 const minimalBin = join(dir, "min-bin");

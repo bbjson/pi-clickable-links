@@ -133,19 +133,24 @@ xdg-mime default pi-open.desktop x-scheme-handler/pi-open
 
 `bin/pi-open` 按扩展名分派；某个工具没装就沿链条往下找（也会找 `~/.local/bin/<工具>`）：
 
-| 类型 | 扩展名 | 打开方式 |
+| 类型 | 举例 | 打开方式 |
 |---|---|---|
 | 目录 | — | 文件管理器（`nautilus`，否则 `xdg-open`） |
-| 图片（位图） | png jpg jpeg gif webp bmp tif tiff ico jfif | 原生弹窗看图 |
+| 图片（位图） | png jpg jpeg gif webp bmp tif tiff ico avif heic heif jxl jp2 psd xcf tga pcx ppm pgm dds hdr exr icns 相机 RAW（cr2 cr3 nef arw dng orf raf rw2 pef srw） | 原生弹窗看图（Pillow 解不了时退回系统看图程序） |
 | 图片（矢量） | svg svgz | `eog` → `display` → `xdg-open` |
-| 视频 / 音频 | mp4 mkv avi mov webm flv wmv m4v mpg mpeg m2ts mts 3gp ogv rmvb；mp3 flac wav ogg oga m4a aac opus wma ape mid midi wv aiff | `mpv --force-window=yes` → `vlc` → `xdg-open` |
-| PDF | pdf | `evince` → `xdg-open` |
-| 压缩包 | zip tar gz tgz bz2 tbz2 xz txz 7z rar zst lz4 | `file-roller` → `xdg-open` |
-| 纯文本 | txt log rst srt ass vtt text | `gedit` → `gnome-text-editor` → `code` → `xdg-open` |
-| 代码 / Markdown | md json yaml toml ini conf py ts tsx js jsx go rs java c cpp h hpp cs php rb sh sql css scss vue svelte 等 | `code` → `gedit` → `gnome-text-editor` → `xdg-open` |
-| HTML | html htm xhtml mhtml | `xdg-open`（默认浏览器） |
-| Office / 表格 | doc docx xls xlsx ppt pptx odt ods odp rtf wps et wpp csv tsv vsd dps ofd | `xdg-open`（本机是 WPS） |
-| 其它 | — | `xdg-open`，再不行用文件管理器定位 |
+| 视频 / 音频 | mp4 mkv avi mov webm flv wmv m2ts mts vob mxf asf rmvb；mp3 flac wav ogg opus m4a aac ac3 dts wma ape wv dsf dff m3u m3u8 等 | `mpv --force-window=yes` → `vlc` → `xdg-open` |
+| PDF / 文档 | pdf djvu djv ps eps xps oxps ai | `evince` → `xdg-open` |
+| 电子书 | epub mobi azw azw3 fb2 lit cbz cbr cb7 cbt | `ebook-viewer` → `calibre` → `foliate` → `okular` → `zathura` → 默认 |
+| 压缩包 / 安装包 | zip tar gz tgz bz2 xz 7z rar zst lz4 lzma lzo br cpio rpm deb apk jar war whl iso img cab arj sit | `file-roller` → `xdg-open` |
+| 字体 | ttf otf ttc otc woff woff2 eot pfb pfm bdf pcf | `gnome-font-viewer` → `fontforge` → 默认 |
+| 3D / CAD | blend obj stl ply fbx gltf glb dae 3ds 3mf usd usdz step stp iges x3d；dwg dxf | `blender` → `meshlab` → `prusaslicer` → `cura`；CAD：`librecad` → `qcad` → `freecad` → 默认 |
+| 数据库 | db sqlite sqlite3 db3 | `sqlitebrowser` → `dbbrowser` → 默认 |
+| 纯文本 | txt text log nfo rst srt ass ssa sub smi vtt sbv lrc out err ics vcf eml | `gedit` → `gnome-text-editor` → `code` → `xdg-open` |
+| 代码 / 配置 / Markdown | md mdx json jsonc yaml toml ini conf env py pyi ts tsx js jsx go rs java kt c cpp h hpp cs php rb swift dart lua r jl zig sol move sh bash zsh ps1 bat vim el lisp clj hs ml elm pas asm f90 v sv vhdl sql graphql proto tf hcl dockerfile css scss vue svelte astro glsl wgsl pem crt diff patch 等 | `code` → `gedit` → `gnome-text-editor` → `xdg-open` |
+| 无扩展名特殊文件名 | Dockerfile Makefile CMakeLists.txt README LICENSE .gitignore .env .npmrc .bashrc .zshrc .vimrc 等 | 配置/构建文件用 `code`，README/LICENSE 用 `gedit` |
+| HTML | html htm xhtml xht shtml mhtml webarchive | `xdg-open`（默认浏览器） |
+| Office / 表格 | doc docx docm dot xls xlsx xlsm xlt ppt pptx pptm pot pps odt ods odp odg odf rtf wps et wpp csv tsv vsd vsdx pub one mpp pages numbers key ofd dps | `xdg-open`（本机是 WPS） |
+| 其它 | — | 文本 MIME → 编辑器；否则 `xdg-open`，再不行用文件管理器定位 |
 
 `.ts` 按 TypeScript 源码处理（不当作 MPEG 传输流）。shell 脚本和其它代码只在编辑器里打开，不会执行。
 

@@ -1,7 +1,7 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.5.0",
-  "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, image paths pop up a native viewer showing the real image, URLs open in the default browser.",
+  "version": "1.6.0",
+  "description": "Clickable file paths, URLs and image paths in pi transcripts (Linux/macOS/Windows): type-aware openers for 200+ file formats, native image popup, copy-to-clipboard.",
   "type": "module",
   "keywords": [
     "pi-package",

@@ -30,6 +30,7 @@
 调试：PI_OPEN_DRY=1 只打印将要执行的动作，不真的打开。
 """
 import hashlib
+import mimetypes
 import os
 import shutil
 import subprocess
@@ -59,54 +60,139 @@ IS_MAC = PLATFORM == "mac"
 DRY = os.environ.get("PI_OPEN_DRY") == "1"
 FM = shutil.which("nautilus") or shutil.which("thunar") or shutil.which("dolphin")
 
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico", ".jfif"}
+IMAGE_EXTS = {
+    # common raster formats
+    ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico", ".cur",
+    ".avif", ".heic", ".heif", ".jxl", ".jp2", ".j2k", ".jpf", ".jpx", ".qoi", ".psd", ".xcf",
+    ".tga", ".pcx", ".ppm", ".pgm", ".pbm", ".pnm", ".dds", ".hdr", ".exr", ".icns", ".sgi",
+    ".xbm", ".xpm", ".fits", ".pcd", ".wmf",
+    # camera raw
+    ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".raf", ".rw2",
+    ".pef", ".srw", ".3fr",
+}
 VECTOR_IMAGE_EXTS = {".svg", ".svgz"}
 VIDEO_EXTS = {
-    ".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".wmv", ".m4v",
-    ".mpg", ".mpeg", ".3gp", ".ogv", ".rmvb", ".m2ts", ".mts",
+    ".mp4", ".m4v", ".mkv", ".avi", ".mov", ".webm", ".flv", ".f4v", ".wmv", ".asf",
+    ".mpg", ".mpeg", ".m2v", ".m1v", ".3gp", ".3g2", ".ogv", ".ogm", ".rm", ".rmvb",
+    ".m2ts", ".mts", ".vob", ".mxf", ".dv", ".nut", ".y4m",
 }
 AUDIO_EXTS = {
-    ".mp3", ".flac", ".wav", ".ogg", ".oga", ".m4a", ".aac",
-    ".opus", ".wma", ".ape", ".mid", ".midi", ".wv", ".aiff",
+    ".mp3", ".flac", ".wav", ".ogg", ".oga", ".ogx", ".opus", ".spx", ".m4a", ".m4b",
+    ".m4r", ".aac", ".ac3", ".eac3", ".dts", ".wma", ".mka", ".ape", ".wv", ".tta", ".tak",
+    ".mid", ".midi", ".mod", ".s3m", ".xm", ".it", ".amr", ".3ga", ".pcm", ".au", ".snd",
+    ".aif", ".aifc", ".aiff", ".caf", ".w64", ".dsf", ".dff", ".m3u", ".m3u8", ".pls",
 }
-PDF_EXTS = {".pdf"}
-ARCHIVE_EXTS = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".7z", ".rar", ".zst", ".lz4"}
+PDF_EXTS = {".pdf", ".djvu", ".djv", ".ps", ".eps", ".xps", ".oxps", ".ai"}
+EBOOK_EXTS = {".epub", ".mobi", ".azw", ".azw3", ".azw4", ".fb2", ".fbz", ".lit",
+              ".cbz", ".cbr", ".cb7", ".cbt"}
+ARCHIVE_EXTS = {
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz", ".7z", ".rar",
+    ".zst", ".tzst", ".lz4", ".lzma", ".lz", ".lzo", ".br", ".z", ".cpio", ".rpm", ".deb",
+    ".apk", ".jar", ".war", ".ear", ".whl", ".nupkg", ".xpi", ".crx", ".iso", ".img",
+    ".cab", ".arj", ".lzh", ".ace", ".sit", ".sitx", ".zpaq",
+}
 OFFICE_EXTS = {
-    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
-    ".rtf", ".wps", ".et", ".wpp", ".csv", ".tsv", ".vsd", ".vsdx", ".dps", ".ofd",
+    ".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm",
+    ".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx", ".xltm", ".xlam",
+    ".ppt", ".pptx", ".pptm", ".pot", ".potx", ".potm", ".pps", ".ppsx", ".ppsm",
+    ".odt", ".ods", ".odp", ".odg", ".odf", ".odc", ".odm",
+    ".ott", ".ots", ".otp", ".rtf", ".wps", ".wpt", ".et", ".ett", ".wpp", ".dps", ".dpt",
+    ".ofd", ".csv", ".tsv", ".vsd", ".vsdx", ".vsdm", ".vss", ".vst", ".pub", ".one",
+    ".mpp", ".pages", ".numbers", ".key",
 }
-HTML_EXTS = {".html", ".htm", ".xhtml", ".mhtml"}
-PLAIN_TEXT_EXTS = {".txt", ".log", ".rst", ".srt", ".ass", ".vtt", ".text"}
+HTML_EXTS = {".html", ".htm", ".xhtml", ".xht", ".shtml", ".mhtml", ".mht", ".webarchive"}
+PLAIN_TEXT_EXTS = {
+    ".txt", ".text", ".log", ".nfo", ".me", ".rst", ".srt", ".ass", ".ssa", ".sub", ".smi",
+    ".vtt", ".sbv", ".lrc", ".out", ".err", ".list", ".lst", ".ics", ".vcf", ".eml",
+}
+FONT_EXTS = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2", ".eot", ".pfb", ".pfm",
+             ".pfa", ".bdf", ".pcf", ".fon"}
+MODEL_EXTS = {
+    ".blend", ".blend1", ".obj", ".stl", ".ply", ".fbx", ".gltf", ".glb", ".dae",
+    ".3ds", ".3mf", ".usd", ".usdz", ".usda", ".usdc", ".step", ".stp", ".iges", ".igs",
+    ".x3d", ".off", ".amf", ".abc", ".lwo", ".lws", ".ma", ".mb",
+}
+CAD_EXTS = {".dwg", ".dxf"}
+DATABASE_EXTS = {".db", ".sqlite", ".sqlite3", ".db3"}
 CODE_EXTS = {
-    ".md", ".markdown", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg",
-    ".conf", ".properties", ".env", ".xml", ".py", ".pyw", ".js", ".mjs", ".cjs",
-    ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".kt", ".kts", ".c", ".h", ".cc",
-    ".cpp", ".cxx", ".hpp", ".hh", ".cs", ".php", ".rb", ".swift", ".m", ".mm",
-    ".scala", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".lua", ".pl",
-    ".r", ".dart", ".vue", ".svelte", ".css", ".scss", ".sass", ".less", ".sql",
-    ".dockerfile", ".makefile", ".cmake", ".gradle", ".proto", ".graphql", ".gql", ".tex",
+    ".md", ".markdown", ".mdx", ".tex", ".latex", ".bib", ".sty", ".cls",
+    ".json", ".jsonl", ".ndjson", ".jsonc", ".json5", ".hjson", ".geojson", ".topojson",
+    ".webmanifest", ".map", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".config",
+    ".properties", ".env", ".rc", ".lock", ".xml", ".xsl", ".xslt", ".xsd", ".dtd",
+    ".desktop", ".service", ".timer", ".socket", ".mount", ".target", ".plist",
+    ".py", ".pyw", ".pyi", ".pyx", ".pxd", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
+    ".go", ".rs", ".java", ".kt", ".kts", ".scala", ".sc", ".groovy", ".gradle",
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".hh", ".inl", ".cu", ".cuh",
+    ".cs", ".fs", ".fsx", ".fsi", ".vb", ".php", ".rb", ".rake", ".gemspec", ".ru",
+    ".swift", ".m", ".mm", ".dart", ".lua", ".pl", ".pm", ".t", ".pod", ".r", ".rmd",
+    ".jl", ".nim", ".nims", ".zig", ".v", ".sv", ".svh", ".vhd", ".vhdl", ".d", ".di",
+    ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".cljc", ".edn", ".hs", ".lhs",
+    ".ml", ".mli", ".re", ".rei", ".res", ".rescript", ".elm", ".purs", ".pas", ".dpr",
+    ".lpr", ".ada", ".adb", ".ads", ".cob", ".cbl", ".cpy", ".asm", ".s", ".nasm",
+    ".f", ".f77", ".f90", ".f95", ".f03", ".f08", ".for", ".coffee", ".ls", ".vue",
+    ".svelte", ".astro", ".sh", ".bash", ".zsh", ".fish", ".ksh", ".csh", ".tcsh",
+    ".ps1", ".psm1", ".psd1", ".bat", ".cmd", ".vbs", ".ahk", ".au3", ".applescript",
+    ".glsl", ".hlsl", ".wgsl", ".vert", ".frag", ".geom", ".comp", ".tesc", ".tese",
+    ".metal", ".shader", ".sol", ".vy", ".move", ".cairo", ".tact", ".ll", ".ld", ".lds",
+    ".sql", ".psql", ".graphql", ".gql", ".proto", ".thrift", ".capnp", ".dockerfile",
+    ".makefile", ".mk", ".mak", ".ninja", ".cmake", ".bzl", ".bazel", ".star",
+    ".tf", ".tfvars", ".hcl", ".bicep", ".awk", ".sed", ".vim", ".el", ".lisp", ".scm",
+    ".rkt", ".css", ".scss", ".sass", ".less", ".styl",
+    ".pem", ".crt", ".cer", ".ca", ".pub", ".key", ".asc", ".diff", ".patch",
+}
+
+SPECIAL_BASENAMES = {
+    "dockerfile": "code", "containerfile": "code", "makefile": "code", "gnumakefile": "code",
+    "cmakelists.txt": "code", "justfile": "code", "rakefile": "code", "gemfile": "code",
+    "procfile": "plain", "readme": "plain", "license": "plain", "licence": "plain",
+    "copying": "plain", "notice": "plain", "authors": "plain", "changelog": "plain",
+    "todo": "plain",
+    ".gitignore": "code", ".gitattributes": "code", ".gitmodules": "code",
+    ".gitconfig": "code", ".editorconfig": "code", ".dockerignore": "code",
+    ".npmignore": "code", ".npmrc": "code", ".yarnrc": "code", ".prettierrc": "code",
+    ".eslintrc": "code", ".babelrc": "code", ".env": "code", ".bashrc": "code",
+    ".bash_profile": "code", ".zshrc": "code", ".zprofile": "code", ".profile": "code",
+    ".vimrc": "code", ".xinitrc": "code", ".xresources": "code", ".htaccess": "code",
 }
 
 # Candidate app chains per platform (first available wins; empty -> system default).
 if IS_WIN:
     VECTOR_APPS = []
+    IMAGE_VIEWER_APPS = []
     MEDIA_APPS = ["mpv", "vlc"]
     PDF_APPS = []
+    EBOOK_APPS = ["ebook-viewer", "calibre", "sumatrapdf"]
     ARCHIVE_APPS = []
+    FONT_APPS = []
+    MODEL_APPS = ["blender"]
+    CAD_APPS = ["librecad", "qcad", "freecad"]
+    DATABASE_APPS = ["sqlitebrowser", "dbbrowser"]
     PLAIN_EDITORS = ["code", "notepad++"]
     CODE_EDITORS = ["code"]
 elif IS_MAC:
     VECTOR_APPS = ["eog", "display"]
+    IMAGE_VIEWER_APPS = ["eog", "display"]
     MEDIA_APPS = ["mpv", "vlc"]
     PDF_APPS = ["evince"]
+    EBOOK_APPS = ["ebook-viewer", "calibre", "foliate", "okular", "zathura"]
     ARCHIVE_APPS = ["file-roller"]
+    FONT_APPS = ["gnome-font-viewer", "fontforge"]
+    MODEL_APPS = ["blender"]
+    CAD_APPS = ["librecad", "qcad", "freecad"]
+    DATABASE_APPS = ["sqlitebrowser", "dbbrowser"]
     PLAIN_EDITORS = ["code", "gedit", "gnome-text-editor"]
     CODE_EDITORS = ["code", "gedit", "gnome-text-editor"]
 else:
     VECTOR_APPS = ["eog", "display"]
+    IMAGE_VIEWER_APPS = ["eog", "display"]
     MEDIA_APPS = ["mpv", "vlc"]
     PDF_APPS = ["evince"]
+    EBOOK_APPS = ["ebook-viewer", "calibre", "foliate", "okular", "zathura"]
     ARCHIVE_APPS = ["file-roller"]
+    FONT_APPS = ["gnome-font-viewer", "fontforge"]
+    MODEL_APPS = ["blender", "meshlab", "prusaslicer", "cura"]
+    CAD_APPS = ["librecad", "qcad", "freecad"]
+    DATABASE_APPS = ["sqlitebrowser", "dbbrowser"]
     PLAIN_EDITORS = ["gedit", "gnome-text-editor", "code"]
     CODE_EDITORS = ["code", "gedit", "gnome-text-editor"]
 
@@ -285,6 +371,12 @@ def gui_python_executable() -> str:
     return sys.executable
 
 
+def open_image_default(path: str) -> int:
+    """Open an image with the platform image viewer chain (fallback to OS default)."""
+    rc = run_first(IMAGE_VIEWER_APPS, path)
+    return rc if rc is not None else open_default(path)
+
+
 def spawn_image_popup(path: str) -> int:
     """Open a detached native popup window showing the image (non-blocking)."""
     if DRY:
@@ -297,15 +389,7 @@ def spawn_image_popup(path: str) -> int:
                 **detach_kwargs(),
             )
             return 0
-        if IS_WIN:
-            return startfile(path)
-        if IS_MAC:
-            return run(["open", path])
-        if shutil.which("eog"):
-            return run(["eog", path])
-        if shutil.which("display"):
-            return run(["display", "-fit-to-window", path])
-        return run(["xdg-open", path])
+        return open_image_default(path)
     except Exception as exc:  # noqa: BLE001
         log(f"pi-open: 弹出图片窗口失败: {exc}")
         return 1
@@ -321,14 +405,13 @@ def run_image_popup(path: str) -> int:
         from PIL import Image, ImageTk
     except Exception as exc:  # noqa: BLE001
         log(f"pi-open: tkinter/Pillow 不可用: {exc}")
-        return 1
+        return open_image_default(path)
     try:
         im = Image.open(path)
         im.load()
     except Exception as exc:  # noqa: BLE001
         log(f"pi-open: 无法读取图片 {path}: {exc}")
-        notify(f"无法读取图片：{path}")
-        return 1
+        return open_image_default(path)
 
     width, height = im.size
     if width <= 0 or height <= 0:
@@ -406,7 +489,14 @@ def open_code(path: str) -> int:
 
 
 def open_file(path: str) -> int:
-    """按扩展名分派到对应查看器，找不到时退回系统默认程序 / 文件管理器。"""
+    """按扩展名/文件名分派到对应查看器，找不到时退回系统默认程序 / 文件管理器。"""
+    base = os.path.basename(path).lower()
+    special = SPECIAL_BASENAMES.get(base)
+    if special == "code":
+        return open_code(path)
+    if special == "plain":
+        return open_plain_text(path)
+
     ext = os.path.splitext(path)[1].lower()
 
     if ext in IMAGE_EXTS:
@@ -420,14 +510,35 @@ def open_file(path: str) -> int:
     if ext in PDF_EXTS:
         rc = run_first(PDF_APPS, path)
         return rc if rc is not None else open_default(path)
+    if ext in EBOOK_EXTS:
+        rc = run_first(EBOOK_APPS, path)
+        return rc if rc is not None else open_default(path)
     if ext in ARCHIVE_EXTS:
         rc = run_first(ARCHIVE_APPS, path)
+        return rc if rc is not None else open_default(path)
+    if ext in FONT_EXTS:
+        rc = run_first(FONT_APPS, path)
+        return rc if rc is not None else open_default(path)
+    if ext in MODEL_EXTS:
+        rc = run_first(MODEL_APPS, path)
+        return rc if rc is not None else open_default(path)
+    if ext in CAD_EXTS:
+        rc = run_first(CAD_APPS, path)
+        return rc if rc is not None else open_default(path)
+    if ext in DATABASE_EXTS:
+        rc = run_first(DATABASE_APPS, path)
         return rc if rc is not None else open_default(path)
     if ext in OFFICE_EXTS or ext in HTML_EXTS:
         return open_default(path)
     if ext in PLAIN_TEXT_EXTS:
         return open_plain_text(path)
     if ext in CODE_EXTS:
+        return open_code(path)
+
+    mime = mimetypes.guess_type(path)[0] or ""
+    if mime.startswith("text/"):
+        return open_plain_text(path)
+    if mime in ("application/json", "application/xml", "application/javascript", "application/x-shellscript"):
         return open_code(path)
     return open_default(path)
 

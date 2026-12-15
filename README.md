@@ -153,19 +153,24 @@ an existing image path opens a native popup window:
 `bin/pi-open` dispatches by extension, falling back down each chain when a tool is
 not installed (an existing `~/.local/bin/<tool>` is also found):
 
-| Type | Extensions | Opens with |
+| Type | Examples | Opens with |
 |---|---|---|
 | Directory | — | file manager (`nautilus`, else `xdg-open`) |
-| Image (raster) | png jpg jpeg gif webp bmp tif tiff ico jfif | native popup viewer |
+| Image (raster) | png jpg jpeg gif webp bmp tif tiff ico avif heic heif jxl jp2 psd xcf tga pcx ppm pgm dds hdr exr icns camera raw (cr2 cr3 nef arw dng orf raf rw2 pef srw) | native popup viewer (falls back to the system image viewer if Pillow cannot decode it) |
 | Image (vector) | svg svgz | `eog` → `display` → `xdg-open` |
-| Video / audio | mp4 mkv avi mov webm flv wmv m4v mpg mpeg m2ts mts 3gp ogv rmvb; mp3 flac wav ogg oga m4a aac opus wma ape mid midi wv aiff | `mpv --force-window=yes` → `vlc` → `xdg-open` |
-| PDF | pdf | `evince` → `xdg-open` |
-| Archive | zip tar gz tgz bz2 tbz2 xz txz 7z rar zst lz4 | `file-roller` → `xdg-open` |
-| Plain text | txt log rst srt ass vtt text | `gedit` → `gnome-text-editor` → `code` → `xdg-open` |
-| Code / Markdown | md json yaml toml ini conf py ts tsx js jsx go rs java c cpp h hpp cs php rb sh sql css scss vue svelte ... | `code` → `gedit` → `gnome-text-editor` → `xdg-open` |
-| HTML | html htm xhtml mhtml | `xdg-open` (default browser) |
-| Office / spreadsheet | doc docx xls xlsx ppt pptx odt ods odp rtf wps et wpp csv tsv vsd dps ofd | `xdg-open` (WPS on this machine) |
-| Everything else | — | `xdg-open`, else file manager reveal |
+| Video / audio | mp4 mkv avi mov webm flv wmv m2ts mts vob mxf asf rmvb; mp3 flac wav ogg opus m4a aac ac3 dts wma ape wv dsf dff m3u m3u8 … | `mpv --force-window=yes` → `vlc` → `xdg-open` |
+| PDF / document | pdf djvu djv ps eps xps oxps ai | `evince` → `xdg-open` |
+| eBooks | epub mobi azw azw3 fb2 lit cbz cbr cb7 cbt | `ebook-viewer` → `calibre` → `foliate` → `okular` → `zathura` → default |
+| Archive / package | zip tar gz tgz bz2 xz 7z rar zst lz4 lzma lzo br cpio rpm deb apk jar war whl iso img cab arj sit | `file-roller` → `xdg-open` |
+| Fonts | ttf otf ttc otc woff woff2 eot pfb pfm bdf pcf | `gnome-font-viewer` → `fontforge` → default |
+| 3D / CAD | blend obj stl ply fbx gltf glb dae 3ds 3mf usd usdz step stp iges x3d; dwg dxf | `blender` → `meshlab` → `prusaslicer` → `cura`; CAD: `librecad` → `qcad` → `freecad` → default |
+| Databases | db sqlite sqlite3 db3 | `sqlitebrowser` → `dbbrowser` → default |
+| Plain text | txt text log nfo rst srt ass ssa sub smi vtt sbv lrc out err ics vcf eml | `gedit` → `gnome-text-editor` → `code` → `xdg-open` |
+| Code / config / Markdown | md mdx json jsonc yaml toml ini conf env py pyi ts tsx js jsx go rs java kt c cpp h hpp cs php rb swift dart lua r jl zig sol move sh bash zsh ps1 bat vim el lisp clj hs ml elm pas asm f90 v sv vhdl sql graphql proto tf hcl dockerfile css scss vue svelte astro glsl wgsl pem crt diff patch … | `code` → `gedit` → `gnome-text-editor` → `xdg-open` |
+| Known filename (no extension) | Dockerfile Makefile CMakeLists.txt README LICENSE .gitignore .env .npmrc .bashrc .zshrc .vimrc … | `code` for configs/build files, `gedit` for README/LICENSE-style docs |
+| HTML | html htm xhtml xht shtml mhtml webarchive | `xdg-open` (default browser) |
+| Office / spreadsheet | doc docx docm dot xls xlsx xlsm xlt ppt pptx pptm pot pps odt ods odp odg odf rtf wps et wpp csv tsv vsd vsdx pub one mpp pages numbers key ofd dps | `xdg-open` (WPS on this machine) |
+| Everything else | — | text MIME → editor; otherwise `xdg-open`, else file manager reveal |
 
 `.ts` is treated as TypeScript source (not an MPEG transport stream). Shell scripts
 and other code are opened in the editor, never executed.
