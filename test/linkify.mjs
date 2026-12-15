@@ -46,7 +46,8 @@ eq("inline code", linkify(inline), inline);
 const existing = `[dir](${dir})`;
 eq("existing local link", linkify(existing), `[dir](${target(dir)})`);
 eq("external markdown link untouched", linkify("[pi](https://pi.dev/docs)"), "[pi](https://pi.dev/docs)");
-eq("markdown file url link", linkify(`[f](file://${fileWithSpace})`), `[f](${target(fileWithSpace)})`);
+const urlPath = (p) => (process.platform === "win32" ? p.replace(/\\/g, "/") : p);
+eq("markdown file url link", linkify(`[f](file://${fileWithSpace})`), `[f](${target(urlPath(fileWithSpace))})`);
 
 // 6. URLs are not rewritten (pi autolinks them)
 eq("url untouched", linkify("https://pi.dev/docs"), "https://pi.dev/docs");
@@ -81,7 +82,7 @@ eq("./ relative path", linkify("see ./sub/app.txt", dir), `see [./sub/app.txt]($
 eq("paren path", linkify(`see ${parenFile} here`), `see [${esc(parenFile)}](${target(parenFile)}) here`);
 
 // 15. file:// URL in plain text becomes a local link
-eq("file url", linkify(`open file://${subFile}.`), `open [${esc(subFile)}](${target(subFile)}).`);
+eq("file url", linkify(`open file://${subFile}.`), `open [${esc(urlPath(subFile))}](${target(urlPath(subFile))}).`);
 
 // 16. markdown image pointing to a local image becomes a clickable link
 const png = join(dir, "shot.png");
