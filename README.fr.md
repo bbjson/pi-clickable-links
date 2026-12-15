@@ -2,168 +2,68 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-Des **chemins de fichiers** et des **URL** cliquables dans les transcriptions de
-[pi](https://pi.dev).
+Chemins de **fichiers**, **URLs** et **chemins d'image** cliquables dans les transcriptions de [pi](https://pi.dev) (Linux, macOS, Windows).
 
-- **Chemin** → ouvre le dossier parent dans votre gestionnaire de fichiers avec le fichier
-  sélectionné (sans deviner avec quelle application l'ouvrir).
-- **URL** → s'ouvre dans votre navigateur par défaut.
+- **Chemin** → s'ouvre avec l'application adaptée au type (plus de 200 formats).
+- **URL** → s'ouvre dans le navigateur par défaut.
+- **Chemin d'image** → la transcription n'affiche que le chemin cliquable ; un clic ouvre une fenêtre native montrant la vraie image (clic/Échap ferme, Ctrl+C ou clic droit copie).
+- **Dossier** → gestionnaire de fichiers (Nautilus sous Linux, Finder sous macOS, Explorateur sous Windows).
 
-Rien n'est envoyé nulle part ; l'extension ne réécrit que le Markdown affiché, la session et
-le contexte du modèle restent intacts.
-
-```
-see /home/you/projects/api/src/server.ts:42   ← clic : gestionnaire de fichiers sur src/, server.ts sélectionné
-docs: https://example.com/guide               ← clic : navigateur par défaut
-```
-
-## Pourquoi une extension et un gestionnaire d'URI
-
-Un terminal ne peut « cliquer » que les URL que pi émet comme hyperliens
-[OSC 8](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda), et le terminal
-transmet ces URI au gestionnaire par défaut du bureau. D'où deux moitiés :
-
-| Moitié | Fichier | Rôle |
-|---|---|---|
-| extension pi | `src/open-links.ts` | réécrit les chemins en liens `pi-open://open?p=…`, les URL restent `http(s)` |
-| gestionnaire d'URI | `bin/pi-open` | reçoit le clic, résout le chemin et le révèle dans le gestionnaire de fichiers (`nautilus --select`), ou appelle `xdg-open` pour une URL |
-
-## Prérequis
-
-- pi 1.7 ou plus récent
-- Un terminal compatible hyperliens OSC 8 (GNOME Terminal / VTE, kitty, foot, WezTerm,
-  iTerm2, …)
-- `python3` (le gestionnaire est un petit script, bibliothèque standard uniquement)
-- Bureau Linux avec `xdg-mime` ; Nautilus est utilisé s'il est présent, sinon `xdg-open`
+La transcription n'affiche que le texte du chemin ; rien n'est dessiné en ligne. Aucune donnée n'est envoyée ; le contexte du modèle reste inchangé.
 
 ## Installation
 
-### 1. L'extension
-
 ```bash
-# depuis GitHub
-pi install git:github.com/bbjson/pi-clickable-links
-
-# ou depuis npm
 pi install npm:pi-clickable-links
-
-# ou depuis un clone local
-git clone https://github.com/bbjson/pi-clickable-links
-cd pi-clickable-links
-./install.sh --link-extension
+# ou :
+pi install git:github.com/bbjson/pi-clickable-links
 ```
 
-### 2. Le gestionnaire d'URI
+Lors de la première session, l'extension installe/met à jour le gestionnaire et enregistre `pi-open://` automatiquement (Linux : `xdg-mime` ; macOS : `~/Applications/PiOpen.app` ; Windows : `HKCU\Software\Classes\pi-open`). Python 3 est requis ; Pillow + tkinter sont optionnels pour la fenêtre d'image, ainsi que `mpv`/`vlc`, `evince`, `file-roller`, `code`, `gedit`, etc.
 
-À la première session après l'installation, l'extension installe elle-même le gestionnaire
-et l'entrée de bureau, et vous le signale dans la zone d'état — aucune étape manuelle.
-Lancez l'installeur vous-même pour le faire à l'avance (ou pour le refaire après avoir
-déplacé des fichiers) :
+## Actions selon le type de fichier
 
-```bash
-./install.sh
-```
+| Type | Exemples | Ouvre avec |
+|---|---|---|
+| Dossier | — | gestionnaire de fichiers |
+| Image (raster) | png jpg gif webp bmp tif avif heic psd tga raw … | fenêtre native (sinon visionneuse système) |
+| Vectoriel | svg svgz | `eog` → `display` → défaut |
+| Vidéo/audio | mp4 mkv avi webm mp3 flac wav m4a m3u … | `mpv` → `vlc` → défaut |
+| PDF/documents | pdf djvu ps eps xps ai | `evince` → défaut |
+| Livres numériques | epub mobi azw3 fb2 cbz cbr | `ebook-viewer` → `calibre` → `foliate` → défaut |
+| Archives | zip tar gz 7z rar iso deb rpm apk … | `file-roller` → défaut |
+| Polices | ttf otf ttc woff woff2 | `gnome-font-viewer` → `fontforge` → défaut |
+| 3D/CAO | blend obj stl glb fbx step; dwg dxf | `blender`/`meshlab`; `librecad`/`qcad`/`freecad` → défaut |
+| Bases de données | db sqlite sqlite3 | `sqlitebrowser` → défaut |
+| Texte | txt log md rst srt ics vcf | `gedit` → `gnome-text-editor` → défaut |
+| Code/config | py ts js go rs java c cpp sh json yaml toml Dockerfile Makefile .env … | `code` → `gedit` → défaut |
+| HTML/Office | html xhtml; doc docx xls xlsx ppt pptx odt csv vsd | application par défaut (navigateur/WPS) |
+| Inconnu | — | MIME texte → éditeur, sinon défaut → gestionnaire |
 
-Il va :
+Les noms connus sans extension (`Dockerfile`, `Makefile`, `CMakeLists.txt`, `README`, `LICENSE`, `.gitignore`, `.env`, `.bashrc`, …) sont reconnus aussi. `.ts` est traité comme du TypeScript ; les scripts s'ouvrent seulement dans l'éditeur, jamais exécutés.
 
-1. copier `bin/pi-open` vers `~/.local/bin/pi-open`
-2. écrire `~/.local/share/applications/pi-open.desktop` et enregistrer le schéma
-   `pi-open://` avec `xdg-mime`
-3. mettre `terminal.hyperlinks: true` dans `~/.pi/agent/settings.json` (une sauvegarde
-   horodatée est créée d'abord ; passez `--no-settings` pour l'éviter)
-
-Le faire à la main fonctionne aussi :
-
-```bash
-install -m 0755 bin/pi-open ~/.local/bin/pi-open
-sed "s|@PI_OPEN_BIN@|$HOME/.local/bin/pi-open|" share/pi-open.desktop.in \
-  > ~/.local/share/applications/pi-open.desktop
-update-desktop-database ~/.local/share/applications
-xdg-mime default pi-open.desktop x-scheme-handler/pi-open
-```
-
-### 3. Redémarrer pi
-
-Les extensions et les réglages sont lus au démarrage. Lancez `/reload` ou redémarrez pi.
-
-> ### Pourquoi `terminal.hyperlinks: true` est indispensable
-> pi décide s'il peut émettre des liens OSC 8 d'après `TERM_PROGRAM`. GNOME Terminal (VTE)
-> ne définit pas cette variable, donc pi désactive les hyperliens par défaut et la
-> transcription ne contient aucun lien — même pour de simples URL `https://`. Forcer le
-> réglage corrige les deux. Si votre terminal définit `TERM_PROGRAM` (kitty, WezTerm, iTerm2,
-> …), le réglage est superflu mais inoffensif.
-
-## Utilisation
-
-Cliquez n'importe quel chemin ou URL de la transcription.
-
-Également accessible au clavier, même sans support OSC 8 :
+## Commandes
 
 ```
-/open /home/you/projects/api/src/server.ts
-/open https://example.com/guide
-/open ~/Downloads
+/open /chemin/ou/url
+/copyimg [chemin-image]     # copie l'image dans le presse-papiers
 ```
 
-## Ce qui devient un lien
+Presse-papiers : `xclip`/`wl-copy` (Linux), `pbcopy`/`osascript` (macOS), PowerShell (Windows).
 
-| Saisie dans la transcription | Résultat |
-|---|---|
-| `/home/you/app/main.py` | cliquable → ouvre `app/` avec `main.py` sélectionné |
-| `~/Downloads` | cliquable → ouvre `~/Downloads` |
-| `/home/you/app/main.py:42` | cliquable, `:42` reste dans le libellé, fichier sélectionné |
-| `/home/you/My Documents/notes.md` | cliquable (espaces gérés) |
-| `/home/you/vidéos/08.mp4` | cliquable (non-ASCII encodé en pourcentage dans l'URI) |
-| `https://example.com` | pi le transforme lui-même en lien vers l'URL |
-| `` `cat /home/you/file` `` / bloc de code | **laissé en code**, non lié |
-| `[docs](/home/you/file.md)` (déjà un lien) | **laissé tel quel** |
-| `/home/you/does-not-exist.txt` | non lié, reste en texte brut |
-| `src/app.ts` (relatif) | non lié — un chemin relatif n'est pas résolvable au clic |
-
-## Configuration
+## Environnement
 
 | Variable | Effet |
 |---|---|
-| `PI_OPEN_DRY=1` | le gestionnaire affiche la commande au lieu d'ouvrir quoi que ce soit |
-| `PI_OPEN_BIN` | chemin du gestionnaire, si vous ne l'avez pas installé dans `~/.local/bin` |
-
-Le gestionnaire de fichiers est choisi en tête de `bin/pi-open` (`nautilus` s'il est présent,
-sinon `xdg-open`). Modifiez `FM` pour Thunar, Nemo, Dolphin, …
-
-## Dépannage
-
-| Symptôme | Cause / solution |
-|---|---|
-| Aucun style de lien, même sur les URL `https://` | `terminal.hyperlinks` est désactivé : relancez `./install.sh`, redémarrez pi |
-| Le lien est stylé mais le clic ne fait rien | le terminal ne peut pas ouvrir le schéma : vérifiez `xdg-mime query default x-scheme-handler/pi-open` |
-| Le clic ouvre un éditeur au lieu du dossier | c'est un lien `file://` rendu par pi (chemins des sorties d'outils), qui contourne ce gestionnaire ; cliquez le chemin dans le texte de l'assistant |
-| Rien ne se passe sur les chemins avec espaces | le chemin doit exister au moment du rendu : l'extension ne lie que les chemins absolus existants |
-| `pi-open: command not found` | lancez `./install.sh` (étape 2) |
-| Le mode plein écran avale les clics | maintenez `Ctrl+Shift` en cliquant pour utiliser la gestion native des liens du terminal |
-
-Lancez le gestionnaire directement pour déboguer :
-
-```bash
-PI_OPEN_DRY=1 ~/.local/bin/pi-open 'pi-open://open?p=/home/you/Desktop'
-```
+| `PI_OPEN_DRY=1` | le gestionnaire affiche seulement ce qu'il ferait |
+| `PI_OPEN_BIN` | chemin du gestionnaire s'il n'est pas à l'emplacement par défaut |
 
 ## Tests
 
 ```bash
-npm test          # node >= 22 : TypeScript est retiré nativement
-```
-
-- `test/linkify.mjs` — transformateur Markdown (chemins, blocs de code, espaces, CJK, suffixes `:ligne`)
-- `test/setup.mjs` — chemin d'auto-installation, dans un `$HOME` jetable
-
-## Désinstallation
-
-```bash
-./uninstall.sh
-pi remove git:github.com/bbjson/pi-clickable-links
-# éventuellement remettre terminal.hyperlinks dans ~/.pi/agent/settings.json
+npm test   # 143 assertions : linkify, setup, images, openers, platforms
 ```
 
 ## Licence
 
-MIT — voir [LICENSE](LICENSE).
+MIT — voir [LICENSE](LICENSE). Documentation complète en anglais : [README.md](README.md).

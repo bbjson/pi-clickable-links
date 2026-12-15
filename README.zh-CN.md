@@ -206,6 +206,11 @@ npm test          # 需要 node >= 22：原生剥离 TypeScript 类型
 
 - `test/linkify.mjs` —— Markdown 转换（路径、代码块、空格、中日韩字符、`:行号`）
 - `test/setup.mjs` —— 自举安装流程（用临时 `$HOME` 验证）
+- `test/images.mjs` —— 图片路径扫描、只显示路径的会话行为、`/copyimg` 和弹窗分派
+- `test/openers.mjs` —— 按扩展名分派链（假二进制 + dry-run）
+- `test/platforms.mjs` —— Windows/macOS 路径、处理器路径/安装、mac `.app`、跨平台分派
+
+共 143 条断言。
 
 ## 卸载
 

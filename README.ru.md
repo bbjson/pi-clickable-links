@@ -2,165 +2,68 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · **Русский**
 
-Кликабельные **пути к файлам** и **URL** в транскриптах [pi](https://pi.dev).
+Кликабельные **пути к файлам**, **URL** и **пути к изображениям** в транскриптах [pi](https://pi.dev) (Linux, macOS, Windows).
 
-- **Путь** → открывает содержащую папку в файловом менеджере и выделяет файл
-  (никогда не угадывает, какой программой открывать).
+- **Путь** → открывается подходящей программой по типу файла (200+ форматов).
 - **URL** → открывается в браузере по умолчанию.
+- **Путь к изображению** → в транскрипте отображается только кликабельный путь; по клику открывается нативное окно с настоящим изображением (клик/Esc закрывает, Ctrl+C или правая кнопка копирует).
+- **Папка** → файловый менеджер (Nautilus в Linux, Finder в macOS, Проводник в Windows).
 
-Ничего никуда не отправляется: расширение переписывает только отображаемый Markdown,
-сессия и контекст модели остаются нетронутыми.
-
-```
-see /home/you/projects/api/src/server.ts:42   ← клик: файловый менеджер в src/, server.ts выделен
-docs: https://example.com/guide               ← клик: браузер по умолчанию
-```
-
-## Зачем нужны расширение и обработчик URI
-
-Терминал может «кликать» только те URL, которые pi выдаёт как гиперссылки
-[OSC 8](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda), а терминал
-передаёт эти URI обработчику по умолчанию в системе. Поэтому есть две половины:
-
-| Половина | Файл | Задача |
-|---|---|---|
-| расширение pi | `src/open-links.ts` | переписывает пути в ссылки `pi-open://open?p=…`, URL остаются `http(s)` |
-| обработчик URI | `bin/pi-open` | принимает клик, разрешает путь и показывает его в файловом менеджере (`nautilus --select`), либо вызывает `xdg-open` для URL |
-
-## Требования
-
-- pi 1.7 или новее
-- Терминал с поддержкой гиперссылок OSC 8 (GNOME Terminal / VTE, kitty, foot, WezTerm, iTerm2, …)
-- `python3` (обработчик — небольшой скрипт только на стандартной библиотеке)
-- Linux-десктоп с `xdg-mime`; Nautilus используется, если установлен, иначе `xdg-open`
+В транскрипте не рисуются изображения; ничего не отправляется наружу, контекст модели не изменяется.
 
 ## Установка
 
-### 1. Расширение
-
 ```bash
-# с GitHub
-pi install git:github.com/bbjson/pi-clickable-links
-
-# или из npm
 pi install npm:pi-clickable-links
-
-# или из локальной копии
-git clone https://github.com/bbjson/pi-clickable-links
-cd pi-clickable-links
-./install.sh --link-extension
+# или:
+pi install git:github.com/bbjson/pi-clickable-links
 ```
 
-### 2. Обработчик URI
+При первом запуске расширение само устанавливает/обновляет обработчик и регистрирует схему `pi-open://` (Linux: `xdg-mime`; macOS: `~/Applications/PiOpen.app`; Windows: `HKCU\Software\Classes\pi-open`). Нужен Python 3; Pillow + tkinter для окна изображения, а также `mpv`/`vlc`, `evince`, `file-roller`, `code`, `gedit` и т.п. — опционально.
 
-В первой сессии после установки расширение само ставит обработчик и запись рабочего стола
-и сообщает об этом в строке состояния — ручных действий не нужно. Запустите установщик
-вручную, чтобы сделать это заранее (или повторить после переноса файлов):
+## Открытие по типам файлов
 
-```bash
-./install.sh
-```
+| Тип | Примеры | Чем открывается |
+|---|---|---|
+| Папка | — | файловый менеджер |
+| Растровые изображения | png jpg gif webp bmp tif avif heic psd tga raw … | нативное окно (иначе системный просмотрщик) |
+| Векторные | svg svgz | `eog` → `display` → по умолчанию |
+| Видео/аудио | mp4 mkv avi webm mp3 flac wav m4a m3u … | `mpv` → `vlc` → по умолчанию |
+| PDF/документы | pdf djvu ps eps xps ai | `evince` → по умолчанию |
+| Электронные книги | epub mobi azw3 fb2 cbz cbr | `ebook-viewer` → `calibre` → `foliate` → по умолчанию |
+| Архивы | zip tar gz 7z rar iso deb rpm apk … | `file-roller` → по умолчанию |
+| Шрифты | ttf otf ttc woff woff2 | `gnome-font-viewer` → `fontforge` → по умолчанию |
+| 3D/CAD | blend obj stl glb fbx step; dwg dxf | `blender`/`meshlab`; `librecad`/`qcad`/`freecad` → по умолчанию |
+| Базы данных | db sqlite sqlite3 | `sqlitebrowser` → по умолчанию |
+| Текст | txt log md rst srt ics vcf | `gedit` → `gnome-text-editor` → по умолчанию |
+| Код/конфиги | py ts js go rs java c cpp sh json yaml toml Dockerfile Makefile .env … | `code` → `gedit` → по умолчанию |
+| HTML/Office | html xhtml; doc docx xls xlsx ppt pptx odt csv vsd | приложение по умолчанию (браузер/WPS) |
+| Неизвестные | — | текстовый MIME → редактор, иначе по умолчанию → файловый менеджер |
 
-Он:
+Известные имена без расширения (`Dockerfile`, `Makefile`, `CMakeLists.txt`, `README`, `LICENSE`, `.gitignore`, `.env`, `.bashrc`, …) тоже распознаются. `.ts` считается исходником TypeScript; скрипты открываются только в редакторе и не запускаются.
 
-1. скопирует `bin/pi-open` в `~/.local/bin/pi-open`
-2. запишет `~/.local/share/applications/pi-open.desktop` и зарегистрирует схему
-   `pi-open://` через `xdg-mime`
-3. установит `terminal.hyperlinks: true` в `~/.pi/agent/settings.json` (сначала создаётся
-   резервная копия с меткой времени; пропустить можно флагом `--no-settings`)
-
-То же самое можно сделать вручную:
-
-```bash
-install -m 0755 bin/pi-open ~/.local/bin/pi-open
-sed "s|@PI_OPEN_BIN@|$HOME/.local/bin/pi-open|" share/pi-open.desktop.in \
-  > ~/.local/share/applications/pi-open.desktop
-update-desktop-database ~/.local/share/applications
-xdg-mime default pi-open.desktop x-scheme-handler/pi-open
-```
-
-### 3. Перезапустите pi
-
-Расширения и настройки читаются при запуске. Выполните `/reload` или перезапустите pi.
-
-> ### Почему обязателен `terminal.hyperlinks: true`
-> pi решает, можно ли выдавать ссылки OSC 8, по переменной `TERM_PROGRAM`. В GNOME Terminal
-> (VTE) она не задана, поэтому pi по умолчанию отключает гиперссылки, и в транскрипте нет
-> ни одной ссылки — даже для обычных `https://`. Принудительное включение исправляет оба
-> случая. Если ваш терминал задаёт `TERM_PROGRAM` (kitty, WezTerm, iTerm2, …), настройка
-> избыточна, но безвредна.
-
-## Использование
-
-Кликайте любой путь или URL в транскрипте.
-
-Есть и вариант с клавиатуры, работающий даже без поддержки OSC 8:
+## Команды
 
 ```
-/open /home/you/projects/api/src/server.ts
-/open https://example.com/guide
-/open ~/Downloads
+/open /путь-или-url
+/copyimg [путь-к-изображению]     # скопировать изображение в буфер обмена
 ```
 
-## Что становится ссылкой
+Буфер обмена: `xclip`/`wl-copy` (Linux), `pbcopy`/`osascript` (macOS), PowerShell (Windows).
 
-| Как записано в транскрипте | Результат |
-|---|---|
-| `/home/you/app/main.py` | кликабельно → открывается `app/`, `main.py` выделен |
-| `~/Downloads` | кликабельно → открывается `~/Downloads` |
-| `/home/you/app/main.py:42` | кликабельно, `:42` остаётся в подписи, файл выделен |
-| `/home/you/My Documents/notes.md` | кликабельно (пробелы поддерживаются) |
-| `/home/you/видео/08.mp4` | кликабельно (не-ASCII кодируется в URI) |
-| `https://example.com` | pi сам делает ссылку на этот URL |
-| `` `cat /home/you/file` `` / блок кода | **остаётся кодом**, без ссылки |
-| `[docs](/home/you/file.md)` (уже ссылка) | **не трогается** |
-| `/home/you/does-not-exist.txt` | без ссылки, остаётся текстом |
-| `src/app.ts` (относительный) | без ссылки — относительный путь нельзя разрешить при клике |
-
-## Настройки
+## Переменные окружения
 
 | Переменная | Действие |
 |---|---|
-| `PI_OPEN_DRY=1` | обработчик печатает команду вместо реального открытия |
-| `PI_OPEN_BIN` | путь к обработчику, если он установлен не в `~/.local/bin` |
-
-Файловый менеджер выбирается в начале `bin/pi-open` (`nautilus`, если есть, иначе
-`xdg-open`). Для Thunar, Nemo, Dolphin, … измените `FM` там.
-
-## Устранение неполадок
-
-| Симптом | Причина / решение |
-|---|---|
-| Совсем нет оформления ссылок, даже у `https://` | `terminal.hyperlinks` выключен: запустите `./install.sh` снова и перезапустите pi |
-| Ссылка оформлена, но клик ничего не делает | терминал не может открыть схему: проверьте `xdg-mime query default x-scheme-handler/pi-open` |
-| Открывается текстовый редактор вместо папки | это ссылка `file://`, которую рисует сам pi (пути из вывода инструментов), она минует обработчик; кликните путь в тексте ответа |
-| Ничего не происходит для путей с пробелами | путь должен существовать на момент отрисовки — расширение ссылается только на существующие абсолютные пути |
-| `pi-open: command not found` | выполните `./install.sh` (шаг 2) |
-| В полноэкранном режиме клики не работают | держите `Ctrl+Shift` при клике, чтобы сработала встроенная обработка ссылок терминала |
-
-Для отладки запустите обработчик напрямую:
-
-```bash
-PI_OPEN_DRY=1 ~/.local/bin/pi-open 'pi-open://open?p=/home/you/Desktop'
-```
+| `PI_OPEN_DRY=1` | только вывести, что будет выполнено |
+| `PI_OPEN_BIN` | путь к обработчику вне стандартного места |
 
 ## Тесты
 
 ```bash
-npm test          # нужен node >= 22: TypeScript удаляется нативно
-```
-
-- `test/linkify.mjs` — преобразование Markdown (пути, блоки кода, пробелы, CJK, суффиксы `:строка`)
-- `test/setup.mjs` — путь самоустановки, во временном `$HOME`
-
-## Удаление
-
-```bash
-./uninstall.sh
-pi remove git:github.com/bbjson/pi-clickable-links
-# при желании верните terminal.hyperlinks в ~/.pi/agent/settings.json
+npm test   # 143 проверки: linkify, setup, images, openers, platforms
 ```
 
 ## Лицензия
 
-MIT — см. [LICENSE](LICENSE).
+MIT — см. [LICENSE](LICENSE). Полная англоязычная документация: [README.md](README.md).
