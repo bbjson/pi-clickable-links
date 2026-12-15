@@ -1,13 +1,15 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.1.1",
-  "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, URLs open in the default browser.",
+  "version": "1.5.0",
+  "description": "Clickable file paths and URLs in pi transcripts: paths reveal in the file manager, image paths pop up a native viewer showing the real image, URLs open in the default browser.",
   "type": "module",
   "keywords": [
     "pi-package",
     "pi-extension",
     "hyperlink",
-    "osc8"
+    "osc8",
+    "image",
+    "preview"
   ],
   "license": "MIT",
   "author": "bbjson",
@@ -31,7 +33,7 @@
     ]
   },
   "scripts": {
-    "test": "node test/linkify.mjs && node test/setup.mjs"
+    "test": "node test/linkify.mjs && node test/setup.mjs && node test/images.mjs && node test/openers.mjs && node test/platforms.mjs"
   },
   "publishConfig": {
     "access": "public",

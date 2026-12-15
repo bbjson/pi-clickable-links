@@ -35,6 +35,15 @@ const second = await ensureHandler(pi, { home, root });
 assert.equal(second.reason, "already-installed");
 passed++;
 
+// 2b. an outdated handler is refreshed automatically
+const handlerPath = join(home, ".local", "bin", "pi-open");
+const { readFileSync, writeFileSync: writeSync } = await import("node:fs");
+writeSync(handlerPath, "#!/usr/bin/env python3\n# old handler\n");
+const updated = await ensureHandler(pi, { home, root });
+assert.equal(updated.reason, "updated", `unexpected: ${JSON.stringify(updated)}`);
+assert.ok(readFileSync(handlerPath, "utf8").includes("pi-open://copy"), "new handler installed");
+passed++;
+
 // 3. hyperlinksEnabled() reads settings.json
 assert.equal(hyperlinksEnabled(home), false, "no settings -> disabled");
 passed++;

@@ -30,6 +30,7 @@ done
 BIN_DIR="$PREFIX/bin"
 APPS_DIR="$HOME/.local/share/applications"
 HANDLER="$BIN_DIR/pi-open"
+OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
@@ -37,16 +38,21 @@ echo "==> Installing handler to $HANDLER"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$REPO_DIR/bin/pi-open" "$HANDLER"
 
-echo "==> Registering pi-open:// scheme handler"
-mkdir -p "$APPS_DIR"
-sed "s|@PI_OPEN_BIN@|$HANDLER|" "$REPO_DIR/share/pi-open.desktop.in" \
-  > "$APPS_DIR/pi-open.desktop"
-chmod 0644 "$APPS_DIR/pi-open.desktop"
-if command -v update-desktop-database >/dev/null; then
-  update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
-fi
-if command -v xdg-mime >/dev/null; then
-  xdg-mime default pi-open.desktop x-scheme-handler/pi-open
+if [ "$OS_NAME" = "Darwin" ]; then
+  echo "==> Registering pi-open:// via ~/Applications/PiOpen.app"
+  python3 "$HANDLER" --install-protocol
+else
+  echo "==> Registering pi-open:// scheme handler"
+  mkdir -p "$APPS_DIR"
+  sed "s|@PI_OPEN_BIN@|$HANDLER|" "$REPO_DIR/share/pi-open.desktop.in" \
+    > "$APPS_DIR/pi-open.desktop"
+  chmod 0644 "$APPS_DIR/pi-open.desktop"
+  if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+  fi
+  if command -v xdg-mime >/dev/null; then
+    xdg-mime default pi-open.desktop x-scheme-handler/pi-open
+  fi
 fi
 
 if [ "$PATCH_SETTINGS" = 1 ]; then
