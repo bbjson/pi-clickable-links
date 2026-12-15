@@ -1,6 +1,6 @@
 {
   "name": "pi-clickable-links",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Clickable file paths, URLs and image paths in pi transcripts (Linux/macOS/Windows): type-aware openers for 200+ formats, line/column jumps, configurable openers, native image popup with zoom/pan/animation, copy-to-clipboard.",
   "type": "module",
   "keywords": [
